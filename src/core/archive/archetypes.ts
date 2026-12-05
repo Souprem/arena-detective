@@ -31,7 +31,7 @@ const SMALL_WORDS = new Set(['to', 'of', 'and', 'the', 'in', 'on']);
 const sortColors = (s: string) => [...new Set(s)].sort((a, b) => WUBRG.indexOf(a) - WUBRG.indexOf(b)).join('');
 
 /** Words that carry no archetype identity. */
-const NOISE = new Set(['deck', 'the', 'a', 'mtgo', 'arena', 'standard', 'pioneer', 'explorer', 'bo3', 'bo1']);
+const NOISE = new Set(['deck', 'the', 'a', 'mtgo', 'arena', 'standard', 'pioneer', 'bo3', 'bo1']);
 
 /** Hand-maintained synonyms (key -> key). Extend as new naming disagreements show up. */
 const SEED_ALIASES: Record<string, string> = {

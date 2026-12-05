@@ -6,7 +6,7 @@ import type { LogEvent } from '../src/core/log/types';
 import { MatchTracker, type MatchTrackerOptions, type TrackerEvent } from '../src/core/match/tracker';
 
 export function fixtureLines(name: string): string[] {
-  return gunzipSync(readFileSync(join(__dirname, 'fixtures', name))).toString('utf8').split('\n');
+  return gunzipSync(readFileSync(join(import.meta.dirname, 'fixtures', name))).toString('utf8').split('\n');
 }
 
 export function parseLines(lines: string[]): LogEvent[] {
