@@ -5,10 +5,14 @@ import { IPC, type OverlayKind, type OverlayMode, type OverlayState as PanelsSta
 const HEADER_HEIGHT = 30;
 /** Edge badge: a small tab flush with each display's left edge, near the bottom. */
 const BADGE = { width: 22, height: 38, fromBottom: 96 };
+/** Card preview beside a panel (Scryfall 'normal' images are 488×680). */
+const PREVIEW = { width: 170, height: Math.round((170 * 680) / 488), gap: 6 };
 const DEFAULT_SIZE: Record<OverlayKind, { width: number; height: number }> = {
-  library: { width: 260, height: 560 },
-  opponent: { width: 380, height: 620 },
+  library: { width: 240, height: 560 },
+  opponent: { width: 250, height: 520 },
 };
+/** Panels that sit as a one-line bar and open on hover. */
+const HOVER_EXPAND: Record<OverlayKind, boolean> = { library: false, opponent: true };
 /** Which screen edge each panel docks to by default: my deck left, the opponent right. */
 const DEFAULT_SIDE: Record<OverlayKind, Side> = { library: 'left', opponent: 'right' };
 
@@ -35,6 +39,8 @@ interface OverlayState {
   collapsed: boolean;
   /** Set while we move the window ourselves, so 'moved' doesn't re-derive the placement. */
   placing: boolean;
+  /** Height the content needs (hover-expand panels fit it, up to the placement height). */
+  contentHeight: number | null;
 }
 
 /**
@@ -50,6 +56,8 @@ export class OverlayManager {
   private display: Display | null = null;
   /** One badge per display, keyed by display id. */
   private badges = new Map<number, BrowserWindow>();
+  private preview: BrowserWindow | null = null;
+  private previewName: string | null = null;
 
   constructor(
     private readonly store: Store,
@@ -71,7 +79,64 @@ export class OverlayManager {
     screen.on('display-added', () => this.syncBadges());
     screen.on('display-metrics-changed', () => this.syncBadges());
     this.syncBadges();
+    this.createPreview();
     this.applyVisibility();
+  }
+
+  /** One small, click-through window that shows the hovered card next to its panel. */
+  private createPreview() {
+    const win = new BrowserWindow({
+      width: PREVIEW.width,
+      height: PREVIEW.height,
+      ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      hasShadow: false,
+      resizable: false,
+      movable: false,
+      focusable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      show: false,
+      webPreferences: { preload: this.preload, contextIsolation: true, sandbox: false },
+    });
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    win.setIgnoreMouseEvents(true);
+    this.load(win, 'preview');
+    this.preview = win;
+  }
+
+  /** Positions the preview beside the panel (right of the library, left of the opponent) at the hovered row. */
+  previewCard(kind: OverlayKind, hover: { name: string; top: number; height: number } | null): void {
+    const win = this.preview;
+    const panel = this.overlays.get(kind)?.win;
+    if (!win || win.isDestroyed()) return;
+    if (!hover || !panel || panel.isDestroyed() || !panel.isVisible()) {
+      this.previewName = null;
+      win.hide();
+      win.webContents.send(IPC.previewPush, null);
+      return;
+    }
+    const b = panel.getBounds();
+    const a = screen.getDisplayMatching(b).workArea;
+    const x = kind === 'library' ? b.x + b.width + PREVIEW.gap : b.x - PREVIEW.width - PREVIEW.gap;
+    const mid = b.y + hover.top + hover.height / 2;
+    const y = Math.max(a.y, Math.min(a.y + a.height - PREVIEW.height, mid - PREVIEW.height / 2));
+    win.setBounds({ x: Math.round(x), y: Math.round(y), width: PREVIEW.width, height: PREVIEW.height });
+    if (this.previewName !== hover.name) {
+      // Hide until the new image has loaded, so the old card never flashes.
+      win.hide();
+      this.previewName = hover.name;
+      win.webContents.send(IPC.previewPush, hover.name);
+    }
+  }
+
+  /** The preview window loaded `name`'s image; show it if that card is still hovered. */
+  previewReady(name: string): void {
+    const win = this.preview;
+    if (win && !win.isDestroyed() && this.previewName === name) win.showInactive();
   }
 
   private createOne(kind: OverlayKind): OverlayState {
@@ -104,8 +169,9 @@ export class OverlayManager {
     // fullscreen Spaces, which removes the Dock icon. The NSPanel type covers fullscreen already.
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     this.load(win, kind);
-    // Panels always open expanded (the renderer starts expanded too).
-    const state: OverlayState = { kind, win, placement, collapsed: false, placing: false };
+    // Panels open expanded, except hover-expand bars (the renderer starts the same way).
+    const state: OverlayState = { kind, win, placement, collapsed: HOVER_EXPAND[kind], placing: false, contentHeight: null };
+    if (state.collapsed) this.apply(state);
     let t: NodeJS.Timeout | null = null;
     const persist = () => {
       if (state.placing) return;
@@ -115,7 +181,7 @@ export class OverlayManager {
         const prevHeight = state.placement.height;
         state.placement = this.placementFrom(kind, win.getBounds(), this.display!);
         if (state.collapsed) state.placement.height = prevHeight;
-        this.store.setSetting(`overlay.v3.${kind}`, JSON.stringify(state.placement));
+        this.store.setSetting(`overlay.v4.${kind}`, JSON.stringify(state.placement));
         // Snap back to the edge (resizing the docked edge would pull the panel off it).
         this.apply(state);
       }, 200);
@@ -208,8 +274,8 @@ export class OverlayManager {
   resetPositions(): void {
     for (const o of this.overlays.values()) {
       o.placement = this.defaultPlacement(o.kind);
-      o.collapsed = false;
-      this.store.setSetting(`overlay.v3.${o.kind}`, JSON.stringify(o.placement));
+      o.collapsed = HOVER_EXPAND[o.kind];
+      this.store.setSetting(`overlay.v4.${o.kind}`, JSON.stringify(o.placement));
       this.apply(o);
       if (!o.win.isDestroyed()) o.win.webContents.send(IPC.overlayExpanded);
     }
@@ -219,14 +285,19 @@ export class OverlayManager {
     if (o.win.isDestroyed() || !this.display) return;
     const b = this.boundsFor(o.placement, this.display);
     o.placing = true;
-    o.win.setBounds(o.collapsed ? { ...b, height: HEADER_HEIGHT } : b);
+    const height = o.collapsed ? HEADER_HEIGHT : o.contentHeight ? Math.min(b.height, Math.max(HEADER_HEIGHT, o.contentHeight)) : b.height;
+    o.win.setBounds({ ...b, height });
     setTimeout(() => (o.placing = false), 400);
   }
 
-  setCollapsed(kind: OverlayKind, collapsed: boolean): void {
+  setCollapsed(kind: OverlayKind, collapsed: boolean, contentHeight?: number): void {
     const o = this.overlays.get(kind);
-    if (!o || o.collapsed === collapsed) return;
+    if (!o) return;
+    const h = contentHeight ? Math.ceil(contentHeight) : null;
+    if (o.collapsed === collapsed && o.contentHeight === h) return;
     o.collapsed = collapsed;
+    o.contentHeight = h;
+    if (collapsed) this.previewCard(kind, null);
     this.apply(o);
   }
 
@@ -259,6 +330,7 @@ export class OverlayManager {
 
   private applyVisibility() {
     const show = this.panelsShown();
+    if (!show && this.preview?.isVisible()) this.preview.hide();
     for (const { win } of this.overlays.values()) {
       if (win.isDestroyed()) continue;
       if (show && !win.isVisible()) win.showInactive(); // never steal focus from Arena
@@ -280,7 +352,7 @@ export class OverlayManager {
   }
 
   windows(): Array<[string, BrowserWindow]> {
-    return [...[...this.overlays].map(([k, o]) => [k, o.win] as [string, BrowserWindow]), ...[...this.badges.values()].map((w, i) => [`badge${i}`, w] as [string, BrowserWindow])];
+    return [...[...this.overlays].map(([k, o]) => [k, o.win] as [string, BrowserWindow]), ...[...this.badges.values()].map((w, i) => [`badge${i}`, w] as [string, BrowserWindow]), ...(this.preview ? [['preview', this.preview] as [string, BrowserWindow]] : [])];
   }
 
   broadcast(channel: string, payload: unknown): void {
@@ -291,11 +363,12 @@ export class OverlayManager {
     globalShortcut.unregisterAll();
     for (const { win } of this.overlays.values()) if (!win.isDestroyed()) win.destroy();
     for (const win of this.badges.values()) if (!win.isDestroyed()) win.destroy();
+    if (this.preview && !this.preview.isDestroyed()) this.preview.destroy();
   }
 
   private readPlacement(kind: OverlayKind): Placement | null {
     try {
-      const v = this.store.getSetting(`overlay.v3.${kind}`);
+      const v = this.store.getSetting(`overlay.v4.${kind}`);
       const p = v ? (JSON.parse(v) as Placement) : null;
       return p && p.width > 0 && p.height > HEADER_HEIGHT ? { ...p, side: DEFAULT_SIDE[kind], inset: 0 } : null;
     } catch {

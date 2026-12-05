@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import type { OverlayKind } from '../../../shared/ipc';
 
 /**
  * Hovering a <CardName> shows the card image next to it. One <CardPreviewHost> per window
@@ -10,23 +11,7 @@ const emit = (h: Hover) => window.dispatchEvent(new CustomEvent<Hover>(EVENT, { 
 
 export const cardImageUrl = (name: string) => `card-img://card/${encodeURIComponent(name)}`;
 
-/**
- * Loads a card's image as soon as its name is shown, so the hover popup is instant. The main
- * process fetches each image once (rate-limited) and caches it on disk; the browser keeps it
- * in memory for this window.
- */
-const prefetched = new Set<string>();
-const preloaded: HTMLImageElement[] = [];
-function prefetch(name: string) {
-  if (prefetched.has(name)) return;
-  prefetched.add(name);
-  const img = new Image();
-  img.src = cardImageUrl(name);
-  preloaded.push(img); // keep a reference so the decoded image stays cached
-}
-
 export function CardName({ name, children, className }: { name: string; children?: ReactNode; className?: string }) {
-  useEffect(() => prefetch(name), [name]);
   return (
     <span
       className={`card-name ${className ?? ''}`}
@@ -44,18 +29,7 @@ const RATIO = 680 / 488;
 export function CardPreviewHost() {
   const [hover, setHover] = useState<Hover>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  useEffect(() => {
-    let t: number | undefined;
-    const h = (e: Event) => {
-      const d = (e as CustomEvent<Hover>).detail;
-      clearTimeout(t);
-      // Small delay so sweeping the mouse over a list doesn't flash every card.
-      if (d) t = window.setTimeout(() => setHover(d), 120);
-      else setHover(null);
-    };
-    window.addEventListener(EVENT, h);
-    return () => (window.removeEventListener(EVENT, h), clearTimeout(t));
-  }, []);
+  useHover(setHover);
   if (!hover || failed === hover.name) return null;
 
   const vw = window.innerWidth;
@@ -81,4 +55,39 @@ export function CardPreviewHost() {
       onError={() => setFailed(hover.name)}
     />
   );
+}
+
+/** Shared hover debounce: a short delay so sweeping across a list doesn't flash every card. */
+function useHover(onChange: (h: Hover) => void) {
+  useEffect(() => {
+    let t: number | undefined;
+    const h = (e: Event) => {
+      const d = (e as CustomEvent<Hover>).detail;
+      clearTimeout(t);
+      if (d) t = window.setTimeout(() => onChange(d), 120);
+      else onChange(null);
+    };
+    window.addEventListener(EVENT, h);
+    return () => (window.removeEventListener(EVENT, h), clearTimeout(t));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
+/** In an overlay panel: hovered cards show in the preview window beside the panel, not on top of it. */
+export function OverlayPreviewBridge({ kind }: { kind: OverlayKind }) {
+  useHover((h) => window.api.previewCard(kind, h && { name: h.name, top: h.rect.top, height: h.rect.height }));
+  useEffect(() => {
+    const hide = () => window.api.previewCard(kind, null);
+    document.addEventListener('mouseleave', hide);
+    return () => document.removeEventListener('mouseleave', hide);
+  }, [kind]);
+  return null;
+}
+
+/** The preview window's content: one card image filling the window. */
+export function PreviewWindow() {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => window.api.onPreviewCard(setName), []);
+  if (!name) return null;
+  return <img className="preview-window" key={name} src={cardImageUrl(name)} alt={name} onLoad={() => window.api.previewReady(name)} />;
 }

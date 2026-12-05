@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { groupByType } from '../../../shared/cardTypes';
 import type { OpponentView } from '../../../shared/ipc';
 import { CardName } from '../ui/CardPreview';
@@ -7,154 +6,120 @@ import { pct } from '../ui/format';
 import { useLive } from '../ui/hooks';
 import { OverlayFrame } from './OverlayFrame';
 
+/**
+ * Opponent panel: a one-line bar (best guess + odds) that opens on hover.
+ * Under 90%: top 3 archetypes and 4 cards to watch for.
+ * At 90%+: the best list's spells by type, seen cards in orange; sideboard from game 2.
+ */
 export function OpponentOverlay() {
   const v = useLive<OpponentView | null>(window.api.getOpponent, window.api.onOpponent);
-  const [showOdds, setShowOdds] = useState(false);
-  if (!v) {
-    return (
-      <OverlayFrame kind="opponent" title="Opponent">
-        <div className="ov-idle">Waiting for a match…</div>
-      </OverlayFrame>
-    );
-  }
-  const a = v.analysis;
-  const seen = new Set(v.seenByGame.flatMap((g) => g.cards.map((c) => c.name)));
-  const seenCount = seen.size;
-  if (v.locked && !showOdds) {
-    return (
-      <OverlayFrame kind="opponent" title="Opponent" info={`G${v.gameNumber} · ${seenCount} seen`}>
-        <LockedDeck locked={v.locked} seen={seen} onOdds={() => setShowOdds(true)} />
-      </OverlayFrame>
-    );
-  }
-  return (
-    <OverlayFrame kind="opponent" title="Opponent" info={`G${v.gameNumber} · ${seenCount} seen`}>
-      {v.locked && (
-        <button className="ov-toggle" onClick={() => setShowOdds(false)}>← {v.locked.archetype} decklist</button>
-      )}
-      {a.candidates === 0 ? (
-        <div className="ov-idle">No {v.format === 'unknown' ? '' : v.format} lists in the archive yet. Sync from the app.</div>
+  const seen = new Set(v?.seenByGame.flatMap((g) => g.cards.map((c) => c.name)) ?? []);
+  const top = v?.analysis.archetypes[0];
+  const confident = !!v?.locked;
+  // The cards seen so far fit no archived list better than chance.
+  const unknown = !!v && !!top && v.analysis.unknownProbability > top.probability;
+
+  const summary = (
+    <div className="ov-sum">
+      {!v ? (
+        <span className="arch guess">Waiting for a match…</span>
+      ) : v.analysis.candidates === 0 ? (
+        <span className="arch guess">No lists, sync in app</span>
+      ) : v.analysis.priorOnly || !top ? (
+        <span className="arch guess">Reading their deck…</span>
+      ) : unknown ? (
+        <>
+          <span className="arch guess">Unknown list</span>
+          <span className="pct guess">{pct(v.analysis.unknownProbability)}%</span>
+        </>
       ) : (
-        <div className="ov-split">
-          <div className="ov-sec">
-            <div className="label"><span>{a.priorOnly ? 'Meta' : 'Archetype'}</span></div>
-            {a.archetypes.slice(0, a.unknownProbability > 0.05 ? 4 : 5).map((x, i) => {
-              const lead = i === 0 && !a.priorOnly && x.probability > a.unknownProbability;
-              return (
-                <div key={x.archetype}>
-                  <div className="ov-row">
-                    <span className="n">{x.archetype}</span>
-                    <span className={`v ${lead ? 'top' : ''}`}>{pct(x.probability)}%</span>
-                  </div>
-                  {lead && <div className="seg"><i style={{ width: `${x.probability * 100}%` }} /></div>}
-                </div>
-              );
-            })}
-            {a.unknownProbability > 0.05 && (
-              <div className="ov-row out" title="No archived list explains the cards seen so far">
-                <span className="n">Not in archive</span>
-                <span className="v">{pct(a.unknownProbability)}%</span>
-              </div>
-            )}
-          </div>
-          <div className="ov-sec">
-            <div className="label"><span>Best lists</span></div>
-            {a.lists.slice(0, 5).map((l) => (
-              <div className="ov-row" key={l.id} title={`${l.eventName ?? ''} ${l.eventDate ?? ''} ${l.finish ?? ''}`}>
-                <span className="n dim">{l.archetype}</span>
-                <span className="v" style={{ color: 'var(--text-3)' }}>{l.seenTotal ? `${l.seenInList}/${l.seenTotal}` : l.finish ?? ''}</span>
-                <span className="v">{pct(l.probability)}%</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <>
+          <span className={`arch ${confident ? '' : 'guess'}`}>{confident ? v.locked!.archetype : `${top.archetype}?`}</span>
+          <span className={`pct ${confident ? '' : 'guess'}`}>{pct(confident ? v.locked!.probability : top.probability)}%</span>
+        </>
       )}
+      {v && <span className="meta">G{v.gameNumber}·{seen.size}</span>}
+    </div>
+  );
 
-      {!a.priorOnly && a.likelyUnseen.length > 0 && (
-        <div className="ov-sec">
-          <div className="label"><span>Likely unseen</span><span>in lists · copies</span></div>
-          {a.likelyUnseen.slice(0, 7).map((c) => (
-            <div className="ov-row" key={c.name}>
-              <CardName className="n" name={c.name} />
-              <span className="v">{pct(c.probability)}% ×{c.avgCopies.toFixed(1)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {a.likelySideboard.length > 0 && (
-        <div className="ov-sec">
-          <div className="label"><span>Likely sideboard</span><span>G2–3</span></div>
-          {a.likelySideboard.slice(0, 5).map((c) => (
-            <div className="ov-row" key={c.name}>
-              <CardName className="n" name={c.name} />
-              <span className="v">{pct(c.probability)}% ×{c.avgCopies.toFixed(1)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {v.seenByGame.map((g) =>
-        g.cards.length ? (
-          <div className="ov-sec" key={g.gameNumber}>
-            <div className="label"><span>Seen · game {g.gameNumber}</span><span>{g.cards.length}</span></div>
-            <div className="seen">
-              {g.cards.map((c) => (
-                <CardName key={c.name} name={c.name}><i>T{c.turn}</i>{c.name}</CardName>
-              ))}
-            </div>
-          </div>
-        ) : null,
+  return (
+    <OverlayFrame kind="opponent" title="Opponent" summary={summary} hoverExpand>
+      {!v ? (
+        <div className="ov-idle">Waiting for a match…</div>
+      ) : v.locked ? (
+        <Confident v={v} seen={seen} />
+      ) : (
+        <Guessing v={v} />
       )}
     </OverlayFrame>
   );
 }
 
-const BASICS = /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/;
-
-/** Confident read: the best-fitting list's 75, with the cards they've shown in orange. */
-function LockedDeck({ locked, seen, onOdds }: { locked: NonNullable<OpponentView['locked']>; seen: Set<string>; onOdds: () => void }) {
-  const { deck } = locked;
-  const inList = new Set([...deck.main, ...deck.side].map((c) => c.name));
-  const extra = [...seen].filter((n) => !inList.has(n) && !BASICS.test(n));
-  const total = (xs: Array<{ qty: number }>) => xs.reduce((n, c) => n + c.qty, 0);
-  const rows = (xs: typeof deck.main) =>
-    xs.map((c) => (
-      <div key={c.name} className={`ov-row ${seen.has(c.name) ? 'hit' : ''}`}>
-        <span className="q">{c.qty}</span>
-        <CardName className="n" name={c.name} />
-        <span className="v cmc">{c.group === 'Lands' ? '' : c.cmc}</span>
-      </div>
-    ));
+function Guessing({ v }: { v: OpponentView }) {
+  const a = v.analysis;
+  if (a.candidates === 0) return <div className="ov-idle">No {v.format === 'unknown' ? '' : v.format} lists in the archive yet. Sync from the app.</div>;
   return (
     <>
       <div className="ov-sec">
-        <div className="ov-row">
-          <span className="n" style={{ fontWeight: 500 }}>{locked.archetype}</span>
-          <span className="v top">{pct(locked.probability)}%</span>
-        </div>
-        <div className="seg"><i style={{ width: `${locked.probability * 100}%` }} /></div>
-        <div className="ov-row">
-          <span className="n dim small">{[deck.eventName, deck.finish, deck.eventDate].filter(Boolean).join(' · ')}</span>
-          <button className="ov-link" onClick={onOdds}>odds</button>
-        </div>
+        <div className="label"><span>{a.priorOnly ? 'Meta' : 'Archetype'}</span></div>
+        {a.archetypes.slice(0, 3).map((x, i) => {
+          const lead = i === 0 && !a.priorOnly && x.probability > a.unknownProbability;
+          return (
+            <div key={x.archetype}>
+              <div className="ov-row">
+                <span className="n">{x.archetype}</span>
+                <span className={`v ${lead ? 'top' : ''}`}>{pct(x.probability)}%</span>
+              </div>
+              {lead && <div className="seg"><i style={{ width: `${x.probability * 100}%` }} /></div>}
+            </div>
+          );
+        })}
+        {a.unknownProbability > 0.05 && (
+          <div className="ov-row out" title="No archived list explains the cards seen so far">
+            <span className="n">Not in archive</span>
+            <span className="v">{pct(a.unknownProbability)}%</span>
+          </div>
+        )}
       </div>
-      {groupByType(deck.main).map((g) => (
+      {v.watchFor.length > 0 && a.unknownProbability < 0.5 && (
+        <div className="ov-sec">
+          <div className="label"><span>Watch for</span><span>lists · copies</span></div>
+          {v.watchFor.map((c) => (
+            <div className="ov-row" key={c.name}>
+              <CardName className="n" name={c.name} />
+              <span className="v">{pct(c.probability)}% ×{c.avgCopies.toFixed(1)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Confident({ v, seen }: { v: OpponentView; seen: Set<string> }) {
+  const deck = v.locked!.deck;
+  const spells = deck.main.filter((c) => c.group !== 'Lands');
+  const lands = deck.main.filter((c) => c.group === 'Lands').reduce((n, c) => n + c.qty, 0);
+  const total = (xs: Array<{ qty: number }>) => xs.reduce((n, c) => n + c.qty, 0);
+  return (
+    <>
+      {groupByType(spells).map((g) => (
         <div className="ov-sec" key={g.group}>
           <div className="label"><span>{g.group}</span><span>{total(g.cards)}</span></div>
-          {rows(g.cards)}
+          {g.cards.map((c) => (
+            <div key={c.name} className={`ov-row ${seen.has(c.name) ? 'hit' : ''}`}>
+              <span className="q">{c.qty}</span>
+              <CardName className="n" name={c.name} />
+              <span className="v cmc">{c.cmc}</span>
+            </div>
+          ))}
         </div>
       ))}
-      {deck.side.length > 0 && (
+      <div className="muted small">+ {lands} lands</div>
+      {v.gameNumber >= 2 && deck.side.length > 0 && (
         <div className="ov-sec">
           <div className="label"><span>Sideboard</span><span>{total(deck.side)}</span></div>
           <SideList cards={deck.side} highlight={seen} className="ov-side" />
-        </div>
-      )}
-      {extra.length > 0 && (
-        <div className="ov-sec">
-          <div className="label"><span>Seen, not in list</span></div>
-          <div className="seen">{extra.map((n) => <CardName key={n} name={n} />)}</div>
         </div>
       )}
     </>

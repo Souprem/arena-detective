@@ -47,6 +47,8 @@ export interface OpponentView {
   opponentName: string | null;
   seenByGame: Array<{ gameNumber: number; cards: Array<{ name: string; turn: number }> }>;
   analysis: OpponentAnalysis;
+  /** Up to 4 likely non-land cards not seen yet (empty before any card is seen). */
+  watchFor: Array<{ name: string; probability: number; avgCopies: number }>;
   /** Set once one archetype is ≥90% likely: its best-fitting archived list. */
   locked: { archetype: string; probability: number; deck: ListDeck } | null;
 }
@@ -129,11 +131,17 @@ export interface RendererApi {
   getOverlayMode(): Promise<OverlayMode>;
   setOverlayMode(mode: OverlayMode): Promise<void>;
   onOverlayMode(cb: (m: OverlayMode) => void): () => void;
-  setOverlayCollapsed(kind: OverlayKind, collapsed: boolean): Promise<void>;
+  /** `contentHeight`: expanded panels shrink to fit their content (up to their set height). */
+  setOverlayCollapsed(kind: OverlayKind, collapsed: boolean, contentHeight?: number): Promise<void>;
   resetOverlayPositions(): Promise<void>;
   onOverlayExpanded(cb: () => void): () => void;
   getOverlayState(): Promise<OverlayState>;
   onOverlayState(cb: (s: OverlayState) => void): () => void;
+  /** Overlay card hover: show (name + the row's position in the panel) or hide (null) the preview beside the panel. */
+  previewCard(kind: OverlayKind, hover: { name: string; top: number; height: number } | null): Promise<void>;
+  /** Preview window: the card to show, and a signal once its image has loaded. */
+  onPreviewCard(cb: (name: string | null) => void): () => void;
+  previewReady(name: string): Promise<void>;
   /** Brings the main app window to the front. */
   showApp(): Promise<void>;
 }
@@ -166,4 +174,7 @@ export const IPC = {
   getOverlayState: 'overlay:state:get',
   overlayState: 'overlay:state:push',
   showApp: 'app:show',
+  previewCard: 'preview:hover',
+  previewPush: 'preview:card',
+  previewReady: 'preview:ready',
 } as const;

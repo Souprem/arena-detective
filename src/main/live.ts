@@ -237,6 +237,7 @@ export class LiveAnalysis {
       opponentName,
       seenByGame,
       analysis,
+      watchFor: analysis.priorOnly ? [] : analysis.likelyUnseen.filter((c) => this.index.info(c.name).group !== 'Lands').slice(0, 4),
       locked: this.lockedDeck(analysis),
     };
   }

@@ -9,7 +9,7 @@ import { labelMyDecks, labelOpponents } from '../core/matching/labelDecks';
 import { arenaAvailabilityPrior } from '../core/matching/arenaPrior';
 import { IPC, type FormatFilter, type OverlayKind, type OverlayMode } from '../shared/ipc';
 import { arenaWindowBounds, ArenaWatcher } from './arenaWatcher';
-import { handleCardImages, registerCardImageScheme } from './cardImages';
+import { handleCardImages, prefetchCardImages, registerCardImageScheme } from './cardImages';
 import { archiveView, deckList, matches, overview } from './dashboard';
 import { LiveAnalysis } from './live';
 import { OverlayManager } from './overlays';
@@ -84,9 +84,14 @@ app.whenReady().then(async () => {
     overlays.broadcast(IPC.overlayMode, m);
   });
   const live = new LiveAnalysis(pipeline.matchTracker, pipeline.cards, archive, {
-    library: (v) => overlays.broadcast(IPC.library, v),
+    library: (v) => {
+      overlays.broadcast(IPC.library, v);
+      // My deck's images, once per game (cached on disk; nothing is loaded until hovered).
+      if (v) prefetchCardImages(v.cards.map((c) => c.name));
+    },
     opponent: (v) => {
       overlays.broadcast(IPC.opponent, v);
+      if (v) prefetchCardImages([...v.watchFor.map((c) => c.name), ...(v.locked ? [...v.locked.deck.main, ...v.locked.deck.side].map((c) => c.name) : [])]);
       sendApp(IPC.opponent, v);
     },
   });
@@ -115,6 +120,8 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle(IPC.resetOverlayPositions, () => overlays.resetPositions());
   ipcMain.handle(IPC.getOverlayState, () => overlays.state());
+  ipcMain.handle(IPC.previewCard, (_e, k: OverlayKind, h: { name: string; top: number; height: number } | null) => overlays.previewCard(k, h));
+  ipcMain.handle(IPC.previewReady, (_e, name: string) => overlays.previewReady(name));
   ipcMain.handle(IPC.showApp, () => {
     if (!mainWindow) createMainWindow();
     if (mainWindow?.isMinimized()) mainWindow.restore();
@@ -127,7 +134,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC.getOpponent, () => live.opponentView());
   ipcMain.handle(IPC.getOverlayMode, () => overlays.getMode());
   ipcMain.handle(IPC.setOverlayMode, (_e, m: OverlayMode) => overlays.setMode(m));
-  ipcMain.handle(IPC.setOverlayCollapsed, (_e, k: OverlayKind, c: boolean) => overlays.setCollapsed(k, c));
+  ipcMain.handle(IPC.setOverlayCollapsed, (_e, k: OverlayKind, c: boolean, h?: number) => overlays.setCollapsed(k, c, h));
 
   createMainWindow();
   // Backfill the logs before wiring live views, so history doesn't pop the overlays.
@@ -194,6 +201,13 @@ app.whenReady().then(async () => {
       );
     }
     await new Promise((r) => setTimeout(r, 2500));
+    // Optionally open hover-expand panels (as if the mouse were over them).
+    if (process.env.ARENA_DETECTIVE_EXPAND) {
+      for (const [, win] of overlays.windows()) {
+        await win.webContents.executeJavaScript(`document.querySelector('.ov')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
     // Optionally hover the first card name in each window to show its preview.
     if (process.env.ARENA_DETECTIVE_HOVER) {
       for (const [, win] of overlays.windows()) {
@@ -202,6 +216,10 @@ app.whenReady().then(async () => {
       await new Promise((r) => setTimeout(r, 2500));
     }
     const shots: Array<[string, BrowserWindow | null]> = [['app', mainWindow], ...overlays.windows()];
+    if (process.env.ARENA_DETECTIVE_HOVER) {
+      const [, pv] = overlays.windows().find(([n]) => n === 'preview') ?? [];
+      console.log('SHOT preview', pv?.isVisible(), JSON.stringify(pv?.getBounds()), JSON.stringify(overlays.windows().filter(([n]) => n === 'library' || n === 'opponent').map(([n, w]) => [n, w.getBounds()])));
+    }
     for (const [name, win] of shots) {
       if (!win) continue;
       const img = await win.webContents.capturePage();

@@ -15,7 +15,7 @@ export function LibraryOverlay() {
       </OverlayFrame>
     );
   }
-  const topNext = Math.max(...lib.cards.map((c) => c.next));
+  const topNext = Math.max(0, ...lib.cards.filter((c) => !c.isLand).map((c) => c.next));
   return (
     <OverlayFrame kind="library" title="Library" info={`${lib.librarySize} · G${lib.gameNumber}`}>
       <div className="land-line">
@@ -32,7 +32,7 @@ export function LibraryOverlay() {
           </div>
         </div>
       )}
-      {groupByType(lib.cards).map((g) => (
+      {groupByType(lib.cards.filter((c) => !c.isLand)).map((g) => (
         <Section key={g.group} title={g.group} cards={g.cards} topNext={topNext} />
       ))}
       {lib.discrepancy !== 0 && <div className="muted" style={{ fontSize: 10 }}>Counts may be off by {Math.abs(lib.discrepancy)}</div>}

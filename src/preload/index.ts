@@ -31,12 +31,15 @@ const api: RendererApi = {
   getOverlayMode: () => invoke(IPC.getOverlayMode),
   setOverlayMode: (m) => invoke(IPC.setOverlayMode, m),
   onOverlayMode: (cb) => subscribe(IPC.overlayMode, cb),
-  setOverlayCollapsed: (k, c) => invoke(IPC.setOverlayCollapsed, k, c),
+  setOverlayCollapsed: (k, c, h) => invoke(IPC.setOverlayCollapsed, k, c, h),
   resetOverlayPositions: () => invoke(IPC.resetOverlayPositions),
   onOverlayExpanded: (cb) => subscribe(IPC.overlayExpanded, cb),
   getOverlayState: () => invoke(IPC.getOverlayState),
   onOverlayState: (cb) => subscribe(IPC.overlayState, cb),
   showApp: () => invoke(IPC.showApp),
+  previewCard: (k, h) => invoke(IPC.previewCard, k, h),
+  onPreviewCard: (cb) => subscribe(IPC.previewPush, cb),
+  previewReady: (name) => invoke(IPC.previewReady, name),
 };
 
 contextBridge.exposeInMainWorld('api', api);
