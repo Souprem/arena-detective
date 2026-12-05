@@ -18,6 +18,9 @@ const api: RendererApi = {
   getDeckList: (id) => invoke(IPC.getDeckList, id),
   setArchetypeOverride: (deckId, a) => invoke(IPC.setArchetypeOverride, deckId, a),
   getArchive: () => invoke(IPC.getArchive),
+  getOpponentDetail: (id) => invoke(IPC.getOpponentDetail, id),
+  getArchiveDeck: (id) => invoke(IPC.getArchiveDeck, id),
+  openExternal: (url) => invoke(IPC.openExternal, url),
   getSyncStatus: () => invoke(IPC.getSyncStatus),
   syncNow: () => invoke(IPC.syncNow),
   onSyncStatus: (cb) => subscribe(IPC.syncStatus, cb),
@@ -29,6 +32,8 @@ const api: RendererApi = {
   setOverlayMode: (m) => invoke(IPC.setOverlayMode, m),
   onOverlayMode: (cb) => subscribe(IPC.overlayMode, cb),
   setOverlayCollapsed: (k, c) => invoke(IPC.setOverlayCollapsed, k, c),
+  resetOverlayPositions: () => invoke(IPC.resetOverlayPositions),
+  onOverlayExpanded: (cb) => subscribe(IPC.overlayExpanded, cb),
 };
 
 contextBridge.exposeInMainWorld('api', api);

@@ -17,6 +17,20 @@ export interface CandidateList {
   side: Map<string, number>;
 }
 
+export interface ArchiveDeck {
+  id: number;
+  site: string;
+  url: string;
+  format: string;
+  archetype: string;
+  eventName: string | null;
+  eventDate: string | null;
+  finish: string | null;
+  player: string | null;
+  main: Array<{ name: string; qty: number }>;
+  side: Array<{ name: string; qty: number }>;
+}
+
 export class ArchiveStore {
   constructor(readonly db: Db) {}
 
@@ -132,6 +146,34 @@ export class ArchiveStore {
       .all(format, since) as { id: number; name: string; qty: number; board: 'main' | 'side' }[];
     for (const c of cards) byId.get(c.id)?.[c.board].set(c.name, c.qty);
     return [...byId.values()];
+  }
+
+  /** One stored list with its cards (main and sideboard), for display. */
+  deck(id: number): ArchiveDeck | null {
+    const d = this.db
+      .prepare(
+        `SELECT s.id, s.site, s.url, s.format, s.event_name, s.event_date, s.finish, s.player, s.archetype_raw,
+                a.canonical_name AS archetype
+         FROM source_decks s LEFT JOIN archetypes a ON a.id = s.archetype_id WHERE s.id = ?`,
+      )
+      .get(id) as any;
+    if (!d) return null;
+    const cards = this.db
+      .prepare('SELECT card_name AS name, qty, board FROM source_deck_cards WHERE source_deck_id = ? ORDER BY qty DESC, card_name')
+      .all(id) as { name: string; qty: number; board: 'main' | 'side' }[];
+    return {
+      id: d.id,
+      site: d.site,
+      url: d.url,
+      format: d.format,
+      archetype: d.archetype ?? d.archetype_raw ?? 'Unknown',
+      eventName: d.event_name,
+      eventDate: d.event_date,
+      finish: d.finish,
+      player: d.player ?? null,
+      main: cards.filter((c) => c.board === 'main').map(({ name, qty }) => ({ name, qty })),
+      side: cards.filter((c) => c.board === 'side').map(({ name, qty }) => ({ name, qty })),
+    };
   }
 
   /** Deletes decks with events older than `before` (YYYY-MM-DD). Returns rows removed. */

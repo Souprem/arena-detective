@@ -71,3 +71,36 @@
 .decklist .q { display: inline-block; width: 18px; color: var(--text-3); font-family: var(--font-mono); }
 .inline-input { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); height: 26px; padding: 0 8px; width: 200px; }
 .inline-input:focus { outline: none; border-color: var(--accent); }
+
+/* Opponent page */
+.text-btn { justify-self: start; color: var(--text-3); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; -webkit-app-region: no-drag; }
+.text-btn:hover { color: var(--text); }
+.opp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.opp-head-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+.opp-name { font-weight: 500; font-size: 15px; letter-spacing: -0.01em; }
+.opp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.3fr); gap: 14px; align-items: start; }
+.opp-grid > .card { min-width: 0; }
+.opp-grid:not(.bottom) > .card { max-height: 560px; overflow: auto; }
+.pick-list { display: grid; gap: 2px; }
+.pick {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; gap: 4px 10px; align-items: center;
+  text-align: left; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid transparent;
+}
+.pick.list { grid-template-columns: minmax(0, 1fr) auto 40px; }
+.pick > span:nth-child(3) { text-align: right; }
+button.pick:hover { background: var(--surface-2); }
+.pick.on { background: var(--surface-2); border-color: var(--border); box-shadow: inset 2px 0 0 var(--accent); }
+.pick.out { color: var(--text-3); border-top: 1px dashed var(--border-dashed); border-radius: 0; margin-top: 4px; padding-top: 8px; }
+.pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--data-empty); overflow: hidden; }
+.pick-bar i { display: block; height: 100%; background: var(--text-3); }
+.pick-bar i.hot { background: var(--accent); }
+.decklist.opp div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.decklist div.hit, .decklist div.hit .q { color: var(--accent); }
+.seen-game + .seen-game { margin-top: 10px; }
+.seen-cards { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.seen-cards span { font-size: 12px; padding: 2px 7px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.seen-cards i { font: normal 10px var(--font-mono); color: var(--text-3); margin-right: 5px; }
+.odds { display: grid; gap: 5px; }
+.odds div { display: grid; grid-template-columns: minmax(0, 1fr) 40px 36px; gap: 8px; font-size: 12px; }
+.odds div span:not(.pick-name) { text-align: right; }

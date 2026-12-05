@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
 import { ArchiveStore } from '../core/archive/archiveStore';
 import { canonicalCardName } from '../core/cards/arenaCardDb';
 import { openDb } from '../core/db/db';
@@ -8,13 +8,15 @@ import { Store } from '../core/db/store';
 import { labelMyDecks, labelOpponents } from '../core/matching/labelDecks';
 import { arenaAvailabilityPrior } from '../core/matching/arenaPrior';
 import { IPC, type FormatFilter, type OverlayKind, type OverlayMode } from '../shared/ipc';
-import { ArenaWatcher } from './arenaWatcher';
+import { arenaWindowBounds, ArenaWatcher } from './arenaWatcher';
 import { archiveView, deckList, matches, overview } from './dashboard';
 import { LiveAnalysis } from './live';
 import { OverlayManager } from './overlays';
 import { Pipeline } from './pipeline';
 import { SyncManager } from './syncManager';
 
+// Keep all data in one folder (setName below would otherwise move Chromium's to 'Arena Detective').
+app.setPath('userData', join(app.getPath('appData'), 'arena-detective'));
 const preload = join(import.meta.dirname, '../preload/index.mjs');
 const dbPath = process.env.ARENA_DETECTIVE_DB ?? join(app.getPath('userData'), 'arena-detective.db');
 const db = openDb(dbPath);
@@ -45,6 +47,11 @@ function createMainWindow() {
     webPreferences: { preload, contextIsolation: true, sandbox: false },
   });
   load(mainWindow, 'app');
+  // Source links (MTGTop8, mtgdecks) open in the browser, never inside the app.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
   mainWindow.on('closed', () => (mainWindow = null));
 }
 
@@ -75,7 +82,10 @@ app.whenReady().then(async () => {
   });
   const live = new LiveAnalysis(pipeline.matchTracker, pipeline.cards, archive, {
     library: (v) => overlays.broadcast(IPC.library, v),
-    opponent: (v) => overlays.broadcast(IPC.opponent, v),
+    opponent: (v) => {
+      overlays.broadcast(IPC.opponent, v);
+      sendApp(IPC.opponent, v);
+    },
   });
   const sync = new SyncManager(dbPath, archive, {
     onStatus: (s) => sendApp(IPC.syncStatus, s),
@@ -95,6 +105,12 @@ app.whenReady().then(async () => {
     sendApp(IPC.dataChanged);
   });
   ipcMain.handle(IPC.getArchive, () => archiveView(archive));
+  ipcMain.handle(IPC.getOpponentDetail, (_e, id: string | null) => live.opponentDetail(id));
+  ipcMain.handle(IPC.getArchiveDeck, (_e, id: number) => archive.deck(id));
+  ipcMain.handle(IPC.openExternal, (_e, url: string) => {
+    if (/^https?:\/\//.test(url)) return shell.openExternal(url);
+  });
+  ipcMain.handle(IPC.resetOverlayPositions, () => overlays.resetPositions());
   ipcMain.handle(IPC.getSyncStatus, () => sync.status());
   ipcMain.handle(IPC.syncNow, () => sync.syncNow());
   ipcMain.handle(IPC.getLibrary, () => live.libraryView());
@@ -133,7 +149,11 @@ app.whenReady().then(async () => {
   });
   // Overlays only ever show a match that is live now, never one replayed from the log.
   live.activate();
-  const watcher = new ArenaWatcher((front) => overlays.setArenaInFront(front));
+  const watcher = new ArenaWatcher((front) => {
+    overlays.setArenaInFront(front);
+    // Dock the panels to the edges of the display Arena is on.
+    if (front) void arenaWindowBounds().then((b) => b && overlays.placeOn(screen.getDisplayMatching(b)));
+  });
   watcher.start();
   sendApp(IPC.status, pipeline.status());
   sendApp(IPC.dataChanged);

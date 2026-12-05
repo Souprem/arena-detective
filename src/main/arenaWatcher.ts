@@ -41,3 +41,35 @@ export class ArenaWatcher {
     if (this.timer) clearInterval(this.timer);
   }
 }
+
+/**
+ * Bounds of Arena's main window in screen points (top-left origin, same space as Electron's
+ * `screen`), via CoreGraphics' window list. Window bounds and owner names need no Screen
+ * Recording permission. Resolves null if Arena has no on-screen window.
+ */
+const ARENA_BOUNDS_JXA = `
+ObjC.import('CoreGraphics');
+var ws = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0))) || [];
+var best = null;
+ws.forEach(function (w) {
+  if (w.kCGWindowOwnerName !== 'MTGA' || w.kCGWindowLayer !== 0) return;
+  var b = w.kCGWindowBounds;
+  if (!best || b.Width * b.Height > best.Width * best.Height) best = b;
+});
+JSON.stringify(best ? { x: best.X, y: best.Y, width: best.Width, height: best.Height } : null);
+`;
+
+export function arenaWindowBounds(): Promise<{ x: number; y: number; width: number; height: number } | null> {
+  if (process.platform !== 'darwin') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile('osascript', ['-l', 'JavaScript', '-e', ARENA_BOUNDS_JXA], { timeout: 3000 }, (err, out) => {
+      if (err) return resolve(null);
+      try {
+        const b = JSON.parse(out.trim());
+        resolve(b && b.width > 100 && b.height > 100 ? b : null);
+      } catch {
+        resolve(null);
+      }
+    });
+  });
+}

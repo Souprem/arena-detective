@@ -1,8 +1,9 @@
 /** Typed contract between the main process and renderer windows. */
 import type { DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss } from '../core/db/stats';
+import type { ArchiveDeck } from '../core/archive/archiveStore';
 import type { OpponentAnalysis } from '../core/matching/opponent';
 
-export type { DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss };
+export type { ArchiveDeck, DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss };
 
 export interface LiveStatus {
   logPath: string;
@@ -36,6 +37,15 @@ export interface OpponentView {
   opponentName: string | null;
   seenByGame: Array<{ gameNumber: number; cards: Array<{ name: string; turn: number }> }>;
   analysis: OpponentAnalysis;
+}
+
+/** Opponent page in the app: a live or stored match, with every list of the likely archetypes. */
+export interface OpponentDetail extends OpponentView {
+  live: boolean;
+  outcome: string | null;
+  gamesWon: number;
+  gamesLost: number;
+  startedAt: number | null;
 }
 
 export interface SyncStatusView {
@@ -85,6 +95,10 @@ export interface RendererApi {
   getDeckList(versionId: number): Promise<DeckListView>;
   setArchetypeOverride(deckId: string, archetype: string | null): Promise<void>;
   getArchive(): Promise<ArchiveView>;
+  /** null = the live match, else the most recent match. */
+  getOpponentDetail(matchId: string | null): Promise<OpponentDetail | null>;
+  getArchiveDeck(id: number): Promise<ArchiveDeck | null>;
+  openExternal(url: string): Promise<void>;
   // sync
   getSyncStatus(): Promise<SyncStatusView>;
   syncNow(): Promise<void>;
@@ -98,6 +112,8 @@ export interface RendererApi {
   setOverlayMode(mode: OverlayMode): Promise<void>;
   onOverlayMode(cb: (m: OverlayMode) => void): () => void;
   setOverlayCollapsed(kind: OverlayKind, collapsed: boolean): Promise<void>;
+  resetOverlayPositions(): Promise<void>;
+  onOverlayExpanded(cb: () => void): () => void;
 }
 
 export const IPC = {
@@ -109,6 +125,9 @@ export const IPC = {
   getDeckList: 'stats:decklist',
   setArchetypeOverride: 'deck:archetype',
   getArchive: 'archive:get',
+  getOpponentDetail: 'opponent:detail',
+  getArchiveDeck: 'archive:deck',
+  openExternal: 'shell:open',
   getSyncStatus: 'sync:get',
   syncNow: 'sync:now',
   syncStatus: 'sync:push',
@@ -120,4 +139,6 @@ export const IPC = {
   setOverlayMode: 'overlay:mode:set',
   overlayMode: 'overlay:mode:push',
   setOverlayCollapsed: 'overlay:collapse',
+  resetOverlayPositions: 'overlay:reset',
+  overlayExpanded: 'overlay:expanded',
 } as const;

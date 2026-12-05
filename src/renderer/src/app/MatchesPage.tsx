@@ -3,7 +3,7 @@ import { GameCells } from '../ui/Cells';
 import { clock, formatLabel, pct } from '../ui/format';
 import { useData } from '../ui/hooks';
 
-export function MatchesPage({ format }: { format: FormatFilter }) {
+export function MatchesPage({ format, onOpen }: { format: FormatFilter; onOpen: (matchId: string) => void }) {
   const rows = useData<MatchRow[]>(() => window.api.getMatches(format), [format]);
   if (!rows) return null;
   if (!rows.length) return <section className="card"><div className="empty"><b>No matches yet</b>Bo3 matches appear here as soon as they finish.</div></section>;
@@ -24,7 +24,7 @@ export function MatchesPage({ format }: { format: FormatFilter }) {
         </thead>
         <tbody>
           {rows.map((m) => (
-            <tr key={m.matchId}>
+            <tr key={m.matchId} className="clickable" title="Open opponent analysis" onClick={() => onOpen(m.matchId)}>
               <td className="mono muted">{clock(m.startedAt)}</td>
               <td>
                 {m.outcome === 'win' ? <span className="chip win">Won {m.gamesWon}–{m.gamesLost}</span> : m.outcome === 'loss' ? <span className="chip loss">Lost {m.gamesWon}–{m.gamesLost}</span> : <span className="chip">Unknown</span>}

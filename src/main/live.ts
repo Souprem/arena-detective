@@ -7,7 +7,10 @@ import { arenaAvailabilityPrior } from '../core/matching/arenaPrior';
 import { atLeastOne, libraryOdds } from '../core/matching/library';
 import { analyzeOpponent } from '../core/matching/opponent';
 import type { MatchRecord, MatchTracker, TrackerEvent } from '../core/match/tracker';
-import type { LibraryView, OpponentView } from '../shared/ipc';
+import type { LibraryView, OpponentDetail, OpponentView } from '../shared/ipc';
+
+/** Lists returned to the app's opponent page (the overlay shows only the top few). */
+const DETAIL_LISTS = 300;
 
 /**
  * Turns tracker events into overlay payloads: my library odds and the opponent analysis.
@@ -144,27 +147,76 @@ export class LiveAnalysis {
 
   opponentView(m: MatchRecord | null = this.tracker.currentMatch): OpponentView | null {
     if (!m || m.matchId !== this.activeMatchId) return null;
-    const fmt = formatForEvent(m.eventId);
+    return this.liveView(m, 10);
+  }
+
+  private liveView(m: MatchRecord, topLists: number): OpponentView {
     const seenByGame = m.games.map((g) => ({
       gameNumber: g.gameNumber,
       cards: [...g.oppSeen]
         .map(([id, turn]) => ({ name: this.name(id), turn }))
         .filter((c, i, xs) => xs.findIndex((x) => x.name === c.name) === i),
     }));
+    return this.analyze(m.matchId, formatForEvent(m.eventId), m.opponent?.name ?? null, seenByGame, m.games.at(-1)?.gameNumber ?? 1, topLists);
+  }
+
+  /**
+   * Opponent analysis for the app: the live match when given no id (or its id), otherwise a
+   * stored match; with no id and no live match, the most recent stored match. Includes more
+   * lists than the overlay so the app can show every list of the leading archetypes.
+   */
+  opponentDetail(matchId: string | null): OpponentDetail | null {
+    const m = this.tracker.currentMatch;
+    if (m && m.matchId === this.activeMatchId && m.endedAt === null && (!matchId || matchId === m.matchId)) {
+      return { ...this.liveView(m, DETAIL_LISTS), live: true, outcome: null, gamesWon: 0, gamesLost: 0, startedAt: m.startedAt ?? null };
+    }
+    const db = this.archive.db;
+    const row = (
+      matchId
+        ? db.prepare('SELECT * FROM matches WHERE match_id = ?').get(matchId)
+        : db.prepare(`SELECT * FROM matches WHERE format IN ('standard','pioneer') ORDER BY started_at DESC LIMIT 1`).get()
+    ) as { match_id: string; format: string; opp_name: string | null; outcome: string | null; games_won: number; games_lost: number; started_at: number | null } | undefined;
+    if (!row) return null;
+    const seen = db
+      .prepare('SELECT game_number, grp_id, card_name, first_turn FROM opp_cards_seen WHERE match_id = ? ORDER BY game_number, first_turn, grp_id')
+      .all(row.match_id) as { game_number: number; grp_id: number; card_name: string | null; first_turn: number | null }[];
+    const games = (db.prepare('SELECT game_number FROM games WHERE match_id = ? ORDER BY game_number').all(row.match_id) as { game_number: number }[]).map((g) => g.game_number);
+    const seenByGame = games.map((gameNumber) => ({
+      gameNumber,
+      cards: seen
+        .filter((s) => s.game_number === gameNumber)
+        .map((s) => ({ name: this.cards.has(s.grp_id) ? this.name(s.grp_id) : canonicalCardName(s.card_name ?? `#${s.grp_id}`), turn: s.first_turn ?? 0 }))
+        .filter((c, i, xs) => xs.findIndex((x) => x.name === c.name) === i),
+    }));
+    const fmt = row.format === 'standard' || row.format === 'pioneer' ? row.format : 'unknown';
+    return {
+      ...this.analyze(row.match_id, fmt, row.opp_name, seenByGame, games.at(-1) ?? 1, DETAIL_LISTS),
+      live: false,
+      outcome: row.outcome,
+      gamesWon: row.games_won,
+      gamesLost: row.games_lost,
+      startedAt: row.started_at,
+    };
+  }
+
+  private analyze(
+    matchId: string,
+    fmt: ArchiveFormat | 'unknown',
+    opponentName: string | null,
+    seenByGame: OpponentView['seenByGame'],
+    gameNumber: number,
+    topLists: number,
+  ): OpponentView {
     const game1 = seenByGame.find((g) => g.gameNumber === 1)?.cards.map((c) => c.name) ?? [];
     const later = seenByGame.filter((g) => g.gameNumber > 1).flatMap((g) => g.cards.map((c) => c.name));
-    const gameNumber = m.games.at(-1)?.gameNumber ?? 1;
     const candidates = fmt === 'unknown' ? [...this.load('standard'), ...this.load('pioneer')] : this.load(fmt);
     return {
-      matchId: m.matchId,
+      matchId,
       gameNumber,
       format: fmt,
-      opponentName: m.opponent?.name ?? null,
+      opponentName,
       seenByGame,
-      analysis: analyzeOpponent(candidates, { game1, later }, {
-        gameNumber,
-        priorFactor: this.prior,
-      }),
+      analysis: analyzeOpponent(candidates, { game1, later }, { gameNumber, priorFactor: this.prior, topLists }),
     };
   }
 

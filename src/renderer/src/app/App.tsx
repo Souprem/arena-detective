@@ -6,13 +6,15 @@ import { useLive } from '../ui/hooks';
 import { ArchivePage } from './ArchivePage';
 import { DecksPage } from './DecksPage';
 import { MatchesPage } from './MatchesPage';
+import { OpponentPage } from './OpponentPage';
 import { OverviewPage } from './OverviewPage';
 import { RankPage } from './RankPage';
 import './app.css';
 
-type Page = 'overview' | 'decks' | 'matches' | 'rank' | 'archive';
+type Page = 'overview' | 'opponent' | 'decks' | 'matches' | 'rank' | 'archive';
 const PAGES: Array<[Page, string]> = [
   ['overview', 'Overview'],
+  ['opponent', 'Opponent'],
   ['decks', 'Decks'],
   ['matches', 'Matches'],
   ['rank', 'Rank'],
@@ -22,10 +24,12 @@ const PAGES: Array<[Page, string]> = [
 export function App() {
   const [page, setPage] = useState<Page>('overview');
   const [format, setFormat] = useState<FormatFilter>('all');
+  /** Match pinned on the Opponent page (from the Matches table); null follows the live/latest match. */
+  const [oppMatch, setOppMatch] = useState<string | null>(null);
   const status = useLive<LiveStatus>(window.api.getStatus, window.api.onStatus);
   const sync = useLive<SyncStatusView>(window.api.getSyncStatus, window.api.onSyncStatus);
   const overlayMode = useLive<OverlayMode>(window.api.getOverlayMode, window.api.onOverlayMode);
-  const showFormat = page !== 'rank' && page !== 'archive';
+  const showFormat = page !== 'rank' && page !== 'archive' && page !== 'opponent';
 
   return (
     <div className="shell">
@@ -36,7 +40,7 @@ export function App() {
         </div>
         <nav>
           {PAGES.map(([id, label]) => (
-            <button key={id} className={page === id ? 'on' : ''} onClick={() => setPage(id)}>
+            <button key={id} className={page === id ? 'on' : ''} onClick={() => (setPage(id), id === 'opponent' && setOppMatch(null))}>
               {label}
             </button>
           ))}
@@ -55,6 +59,7 @@ export function App() {
             <div className="muted hint">
               <span className="kbd">⌥⌘O</span> click-through
             </div>
+            <button className="text-btn hint" onClick={() => window.api.resetOverlayPositions()}>Reset positions</button>
           </div>
           <div className="side-block">
             <div className="label">Archive</div>
@@ -87,7 +92,8 @@ export function App() {
         <div className="content">
           {page === 'overview' && <OverviewPage format={format} onOpen={setPage} />}
           {page === 'decks' && <DecksPage format={format} />}
-          {page === 'matches' && <MatchesPage format={format} />}
+          {page === 'opponent' && <OpponentPage matchId={oppMatch} onLatest={() => setOppMatch(null)} />}
+          {page === 'matches' && <MatchesPage format={format} onOpen={(id) => (setOppMatch(id), setPage('opponent'))} />}
           {page === 'rank' && <RankPage />}
           {page === 'archive' && <ArchivePage sync={sync} />}
         </div>
