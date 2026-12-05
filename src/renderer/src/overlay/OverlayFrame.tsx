@@ -13,7 +13,7 @@ export function OverlayFrame({ kind, title, info, children }: { kind: OverlayKin
     window.api.setOverlayCollapsed(kind, next);
   };
   return (
-    <div className={`ov ${collapsed ? 'collapsed' : ''}`}>
+    <div className={`ov ov-${kind} ${collapsed ? 'collapsed' : ''}`}>
       <div className="ov-head" onDoubleClick={toggle}>
         <span className="label">
           {title}

@@ -3,7 +3,6 @@ import type { Store } from '../core/db/store';
 import { IPC, type OverlayKind, type OverlayMode } from '../shared/ipc';
 
 const HEADER_HEIGHT = 30;
-const EDGE_INSET = 16;
 const DEFAULT_SIZE: Record<OverlayKind, { width: number; height: number }> = {
   library: { width: 260, height: 560 },
   opponent: { width: 380, height: 620 },
@@ -14,8 +13,8 @@ const DEFAULT_SIDE: Record<OverlayKind, Side> = { library: 'left', opponent: 'ri
 type Side = 'left' | 'right';
 
 /**
- * Panel position relative to a display's edges rather than absolute coordinates, so the panels
- * follow Arena to whichever display it is on and the opponent panel stays on the right.
+ * Panels are docked flush to a display edge (library left, opponent right) and follow Arena to
+ * whichever display it is on; only their width, height and top are adjustable.
  */
 interface Placement {
   side: Side;
@@ -80,6 +79,8 @@ export class OverlayManager {
       backgroundColor: '#00000000',
       hasShadow: false,
       resizable: true,
+      // Docked to the screen edge: resize (width, height, top edge) but never drag around.
+      movable: false,
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
@@ -104,16 +105,14 @@ export class OverlayManager {
       if (t) clearTimeout(t);
       t = setTimeout(() => {
         if (win.isDestroyed()) return;
-        const b = win.getBounds();
-        const d = screen.getDisplayMatching(b);
         const prevHeight = state.placement.height;
-        state.placement = this.placementFrom(b, d);
+        state.placement = this.placementFrom(kind, win.getBounds(), this.display!);
         if (state.collapsed) state.placement.height = prevHeight;
-        this.display = d;
-        this.store.setSetting(`overlay.v2.${kind}`, JSON.stringify(state.placement));
-      }, 300);
+        this.store.setSetting(`overlay.v3.${kind}`, JSON.stringify(state.placement));
+        // Snap back to the edge (resizing the docked edge would pull the panel off it).
+        this.apply(state);
+      }, 200);
     };
-    win.on('moved', persist);
     win.on('resized', persist);
     return state;
   }
@@ -121,13 +120,13 @@ export class OverlayManager {
   private defaultPlacement(kind: OverlayKind): Placement {
     const area = screen.getPrimaryDisplay().workArea;
     const { width, height } = DEFAULT_SIZE[kind];
-    return { side: DEFAULT_SIDE[kind], inset: EDGE_INSET, top: 96, width, height: Math.min(height, area.height - 140) };
+    return { side: DEFAULT_SIDE[kind], inset: 0, top: 48, width, height: Math.min(height, area.height - 96) };
   }
 
   /** Absolute bounds for a placement on a display, clamped to its work area. */
   private boundsFor(p: Placement, d: Display): Rectangle {
     const a = d.workArea;
-    const width = Math.min(p.width, a.width - 2 * EDGE_INSET);
+    const width = Math.min(p.width, a.width / 3);
     const height = Math.min(p.height, a.height);
     const inset = Math.max(0, Math.min(p.inset, a.width - width));
     const x = p.side === 'left' ? a.x + inset : a.x + a.width - width - inset;
@@ -135,12 +134,10 @@ export class OverlayManager {
     return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
   }
 
-  /** Placement from where the user dragged a panel: docked to the nearer edge of its display. */
-  private placementFrom(b: Rectangle, d: Display): Placement {
+  /** Placement after a resize: same edge, new size and top. */
+  private placementFrom(kind: OverlayKind, b: Rectangle, d: Display): Placement {
     const a = d.workArea;
-    const side: Side = b.x + b.width / 2 < a.x + a.width / 2 ? 'left' : 'right';
-    const inset = side === 'left' ? b.x - a.x : a.x + a.width - (b.x + b.width);
-    return { side, inset: Math.max(0, inset), top: Math.max(0, b.y - a.y), width: b.width, height: b.height };
+    return { side: DEFAULT_SIDE[kind], inset: 0, top: Math.max(0, b.y - a.y), width: b.width, height: b.height };
   }
 
   /** Moves both panels onto a display (e.g. the one Arena is on), keeping their docked edges. */
@@ -154,7 +151,7 @@ export class OverlayManager {
     for (const o of this.overlays.values()) {
       o.placement = this.defaultPlacement(o.kind);
       o.collapsed = false;
-      this.store.setSetting(`overlay.v2.${o.kind}`, JSON.stringify(o.placement));
+      this.store.setSetting(`overlay.v3.${o.kind}`, JSON.stringify(o.placement));
       this.apply(o);
       if (!o.win.isDestroyed()) o.win.webContents.send(IPC.overlayExpanded);
     }
@@ -227,9 +224,9 @@ export class OverlayManager {
 
   private readPlacement(kind: OverlayKind): Placement | null {
     try {
-      const v = this.store.getSetting(`overlay.v2.${kind}`);
+      const v = this.store.getSetting(`overlay.v3.${kind}`);
       const p = v ? (JSON.parse(v) as Placement) : null;
-      return p && (p.side === 'left' || p.side === 'right') && p.width > 0 && p.height > HEADER_HEIGHT ? p : null;
+      return p && p.width > 0 && p.height > HEADER_HEIGHT ? { ...p, side: DEFAULT_SIDE[kind], inset: 0 } : null;
     } catch {
       return null;
     }

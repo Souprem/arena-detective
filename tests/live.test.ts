@@ -18,7 +18,10 @@ const subset = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures/cards
 const cards = new Map<number, ArenaCard>(
   Object.entries(subset).map(([id, c]) => [
     Number(id),
-    { grpId: Number(id), name: c.name, set: '', isToken: false, isRebalanced: false, rebalancedFrom: null, frontFace: c.frontFace, isLand: /^(Plains|Island|Swamp|Mountain|Forest)$|Shrine|Pathway|Courtyard|Caves|Outpost|City|Mire/.test(c.name) },
+    (() => {
+      const isLand = /^(Plains|Island|Swamp|Mountain|Forest)$|Shrine|Pathway|Courtyard|Caves|Outpost|City|Mire/.test(c.name);
+      return { grpId: Number(id), name: c.name, set: '', isToken: false, isRebalanced: false, rebalancedFrom: null, frontFace: c.frontFace, isLand, types: isLand ? [5] : [], cmc: 0 };
+    })(),
   ]),
 );
 

@@ -121,3 +121,12 @@ table.data td { padding: 9px 10px; border-top: 1px solid var(--border); white-sp
 table.data td.num, table.data th.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 table.data tr.sub td { padding-top: 6px; padding-bottom: 6px; color: var(--text-2); border-top-style: dashed; border-top-color: var(--border-dashed); }
 table.data tr.clickable:hover td { background: var(--surface-2); }
+
+/* Card hover preview */
+.card-name { cursor: default; }
+.card-name:hover { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+.card-preview {
+  position: fixed; z-index: 1000; pointer-events: none;
+  border-radius: 4.75% / 3.5%; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  background: #111;
+}

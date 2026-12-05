@@ -4,6 +4,7 @@ import type { ArenaCard } from '../core/cards/arenaCardDb';
 import type { Db } from '../core/db/db';
 import { deckStats, formatStats, listMatches, mulliganStats, playDrawStats, rankHistory, rankScore, type StatsFilter } from '../core/db/stats';
 import type { CardQty } from '../core/log/types';
+import type { CardIndex } from './cardIndex';
 import type { ArchiveView, DeckListView, FormatFilter, OverviewData } from '../shared/ipc';
 
 const filterFor = (f: FormatFilter): StatsFilter => (f === 'all' ? {} : { format: f });
@@ -36,7 +37,7 @@ export function overview(db: Db, format: FormatFilter): OverviewData {
 
 export const matches = (db: Db, format: FormatFilter) => listMatches(db, filterFor(format));
 
-export function deckList(db: Db, cards: Map<number, ArenaCard>, versionId: number): DeckListView {
+export function deckList(db: Db, cards: Map<number, ArenaCard>, index: CardIndex, versionId: number): DeckListView {
   const r = db.prepare('SELECT main_json, side_json FROM deck_versions WHERE id = ?').get(versionId) as
     | { main_json: string; side_json: string }
     | undefined;
@@ -46,7 +47,7 @@ export function deckList(db: Db, cards: Map<number, ArenaCard>, versionId: numbe
       const name = cards.get(c.grpId)?.name ?? `#${c.grpId}`;
       m.set(name, (m.get(name) ?? 0) + c.qty);
     }
-    return [...m].map(([name, qty]) => ({ name, qty })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
+    return index.typed([...m].map(([name, qty]) => ({ name, qty })));
   };
   return { versionId, main: named(r?.main_json), side: named(r?.side_json) };
 }

@@ -1,4 +1,6 @@
+import { groupByType } from '../../../shared/cardTypes';
 import type { LibraryView } from '../../../shared/ipc';
+import { CardName } from '../ui/CardPreview';
 import { Ticks } from '../ui/Cells';
 import { pct } from '../ui/format';
 import { useLive } from '../ui/hooks';
@@ -13,8 +15,6 @@ export function LibraryOverlay() {
       </OverlayFrame>
     );
   }
-  const spells = lib.cards.filter((c) => !c.isLand);
-  const lands = lib.cards.filter((c) => c.isLand);
   const topNext = Math.max(...lib.cards.map((c) => c.next));
   return (
     <OverlayFrame kind="library" title="Library" info={`${lib.librarySize} · G${lib.gameNumber}`}>
@@ -32,8 +32,9 @@ export function LibraryOverlay() {
           </div>
         </div>
       )}
-      <Section title="Spells" cards={spells} topNext={topNext} />
-      <Section title="Lands" cards={lands} topNext={topNext} />
+      {groupByType(lib.cards).map((g) => (
+        <Section key={g.group} title={g.group} cards={g.cards} topNext={topNext} />
+      ))}
       {lib.discrepancy !== 0 && <div className="muted" style={{ fontSize: 10 }}>Counts may be off by {Math.abs(lib.discrepancy)}</div>}
     </OverlayFrame>
   );
@@ -47,7 +48,7 @@ function Section({ title, cards, topNext }: { title: string; cards: LibraryView[
       <div className="label"><span>{title}</span><span>{n}</span></div>
       {cards.map((c) => (
         <div className="ov-row" key={c.grpId}>
-          <span className="n">{c.name}</span>
+          <CardName className="n" name={c.name} />
           {c.sidedIn > 0 && <span className="sb-tag" title={`${c.sidedIn} boarded in`}>SB</span>}
           <Ticks on={c.remaining} total={c.inDeck} />
           <span className={`v ${c.next === topNext ? 'top' : ''}`} style={{ width: 38, textAlign: 'right' }}>{pct(c.next, 1)}%</span>

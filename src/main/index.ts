@@ -9,6 +9,7 @@ import { labelMyDecks, labelOpponents } from '../core/matching/labelDecks';
 import { arenaAvailabilityPrior } from '../core/matching/arenaPrior';
 import { IPC, type FormatFilter, type OverlayKind, type OverlayMode } from '../shared/ipc';
 import { arenaWindowBounds, ArenaWatcher } from './arenaWatcher';
+import { handleCardImages, registerCardImageScheme } from './cardImages';
 import { archiveView, deckList, matches, overview } from './dashboard';
 import { LiveAnalysis } from './live';
 import { OverlayManager } from './overlays';
@@ -72,8 +73,10 @@ function relabel(all: boolean) {
 }
 
 app.setName('Arena Detective');
+registerCardImageScheme();
 
 app.whenReady().then(async () => {
+  handleCardImages();
   // Dev runs inside the stock Electron.app; give the Dock our icon. (Packaged builds embed it.)
   if (process.platform === 'darwin') app.dock?.setIcon(join(import.meta.dirname, '../../assets/icon.png'));
   const overlays = new OverlayManager(store, load, preload, (m) => {
@@ -99,14 +102,14 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC.getStatus, () => pipeline.status());
   ipcMain.handle(IPC.getOverview, (_e, f: FormatFilter) => overview(db, f));
   ipcMain.handle(IPC.getMatches, (_e, f: FormatFilter) => matches(db, f));
-  ipcMain.handle(IPC.getDeckList, (_e, id: number) => deckList(db, pipeline.cards, id));
+  ipcMain.handle(IPC.getDeckList, (_e, id: number) => deckList(db, pipeline.cards, live.index, id));
   ipcMain.handle(IPC.setArchetypeOverride, (_e, deckId: string, a: string | null) => {
     store.setArchetypeOverride(deckId, a?.trim() || null);
     sendApp(IPC.dataChanged);
   });
   ipcMain.handle(IPC.getArchive, () => archiveView(archive));
   ipcMain.handle(IPC.getOpponentDetail, (_e, id: string | null) => live.opponentDetail(id));
-  ipcMain.handle(IPC.getArchiveDeck, (_e, id: number) => archive.deck(id));
+  ipcMain.handle(IPC.getArchiveDeck, (_e, id: number) => live.listDeck(id));
   ipcMain.handle(IPC.openExternal, (_e, url: string) => {
     if (/^https?:\/\//.test(url)) return shell.openExternal(url);
   });
@@ -184,6 +187,13 @@ app.whenReady().then(async () => {
       );
     }
     await new Promise((r) => setTimeout(r, 2500));
+    // Optionally hover the first card name in each window to show its preview.
+    if (process.env.ARENA_DETECTIVE_HOVER) {
+      for (const [, win] of overlays.windows()) {
+        await win.webContents.executeJavaScript(`document.querySelectorAll('.card-name')[${Number(process.env.ARENA_DETECTIVE_HOVER) || 0}]?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+    }
     const shots: Array<[string, BrowserWindow | null]> = [['app', mainWindow], ...overlays.windows()];
     for (const [name, win] of shots) {
       if (!win) continue;

@@ -15,6 +15,10 @@ export interface ArenaCard {
   frontFace: number | null;
   /** Front face has the Land type. */
   isLand: boolean;
+  /** Arena CardType enum values (1 Artifact, 2 Creature, 3 Enchantment, 4 Instant, 5 Land, 8 Planeswalker, 10 Sorcery, 14 Battle). */
+  types: number[];
+  /** Mana value of the front face (X counts as 0). */
+  cmc: number;
 }
 
 /** `Enums` row for CardType Land in Arena's card DB. */
@@ -52,7 +56,8 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
                 (SELECT l.Loc FROM Localizations_enUS l WHERE l.LocId = c.TitleId ORDER BY l.Formatted LIMIT 1) AS name,
                 c.ExpansionCode AS setCode, c.IsToken AS isToken, c.IsRebalanced AS isRebalanced,
                 c.RebalancedCardGrpId AS rebalancedFrom,
-                c.IsPrimaryCard AS isPrimary, c.LinkedFaceGrpIds AS linkedFaces, c.Types AS types
+                c.IsPrimaryCard AS isPrimary, c.LinkedFaceGrpIds AS linkedFaces, c.Types AS types,
+                c.OldSchoolManaText AS mana
          FROM Cards c`,
       )
       .all() as Array<{
@@ -65,6 +70,7 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
       isPrimary: number;
       linkedFaces: string | null;
       types: string | null;
+      mana: string | null;
     }>;
     const primary = new Set(rows.filter((r) => r.isPrimary).map((r) => r.grpId));
     const out = new Map<number, ArenaCard>();
@@ -79,12 +85,25 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
         rebalancedFrom: r.isRebalanced && r.rebalancedFrom ? r.rebalancedFrom : null,
         frontFace: r.isPrimary ? null : primaryLinkedFace(r.linkedFaces, primary),
         isLand: String(r.types ?? '').split(',').includes(CARD_TYPE_LAND),
+        types: String(r.types ?? '').split(',').filter(Boolean).map(Number),
+        cmc: manaValue(r.mana),
       });
     }
     return out;
   } finally {
     db.close();
   }
+}
+
+/** Mana value from Arena's mana text, e.g. "o2oUoU" = 4, "oXoR" = 1. */
+export function manaValue(text: string | null): number {
+  if (!text) return 0;
+  let n = 0;
+  for (const sym of text.split('o').filter(Boolean)) {
+    if (/^\d+$/.test(sym)) n += Number(sym);
+    else if (!/^[XYZ]$/.test(sym)) n += 1;
+  }
+  return n;
 }
 
 function primaryLinkedFace(linked: string | null, primary: Set<number>): number | null {

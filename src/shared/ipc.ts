@@ -2,8 +2,9 @@
 import type { DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss } from '../core/db/stats';
 import type { ArchiveDeck } from '../core/archive/archiveStore';
 import type { OpponentAnalysis } from '../core/matching/opponent';
+import type { TypedCard } from './cardTypes';
 
-export type { ArchiveDeck, DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss };
+export type { DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss };
 
 export interface LiveStatus {
   logPath: string;
@@ -14,13 +15,22 @@ export interface LiveStatus {
   inMatch: { matchId: string; eventId: string | null; opponent: string | null; game: number | null } | null;
 }
 
+/** A decklist entry with its type section and mana value (for grouped display). */
+export type DeckCard = TypedCard & { qty: number };
+
+/** A scraped list with typed cards. */
+export interface ListDeck extends Omit<ArchiveDeck, 'main' | 'side'> {
+  main: DeckCard[];
+  side: DeckCard[];
+}
+
 /** Payload for the "my library" overlay. */
 export interface LibraryView {
   matchId: string;
   gameNumber: number;
   librarySize: number;
   /** inDeck = copies in this game's main deck; sidedIn = copies added from the sideboard vs game 1. */
-  cards: Array<{ grpId: number; name: string; remaining: number; next: number; within: number[]; inDeck: number; isLand: boolean; sidedIn: number }>;
+  cards: Array<{ grpId: number; name: string; remaining: number; next: number; within: number[]; inDeck: number; isLand: boolean; sidedIn: number } & TypedCard>;
   /** Games 2+: what changed from the game 1 main deck. */
   sideboarding: { in: Array<{ name: string; qty: number }>; out: Array<{ name: string; qty: number }> } | null;
   /** Odds of drawing any land: next draw, and within 1..3 draws. */
@@ -38,7 +48,7 @@ export interface OpponentView {
   seenByGame: Array<{ gameNumber: number; cards: Array<{ name: string; turn: number }> }>;
   analysis: OpponentAnalysis;
   /** Set once one archetype is ≥90% likely: its best-fitting archived list. */
-  locked: { archetype: string; probability: number; deck: ArchiveDeck } | null;
+  locked: { archetype: string; probability: number; deck: ListDeck } | null;
 }
 
 /** Opponent page in the app: a live or stored match, with every list of the likely archetypes. */
@@ -74,8 +84,8 @@ export interface OverviewData {
 
 export interface DeckListView {
   versionId: number;
-  main: Array<{ name: string; qty: number }>;
-  side: Array<{ name: string; qty: number }>;
+  main: DeckCard[];
+  side: DeckCard[];
 }
 
 export interface ArchiveView {
@@ -99,7 +109,7 @@ export interface RendererApi {
   getArchive(): Promise<ArchiveView>;
   /** null = the live match, else the most recent match. */
   getOpponentDetail(matchId: string | null): Promise<OpponentDetail | null>;
-  getArchiveDeck(id: number): Promise<ArchiveDeck | null>;
+  getArchiveDeck(id: number): Promise<ListDeck | null>;
   openExternal(url: string): Promise<void>;
   // sync
   getSyncStatus(): Promise<SyncStatusView>;

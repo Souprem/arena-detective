@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react';
 import type { DeckListView, DeckStats } from '../../../shared/ipc';
 import { clock, formatLabel, pct, record } from '../ui/format';
+import { DeckList, SideList } from '../ui/DeckList';
 import { useData } from '../ui/hooks';
 
 /**
@@ -90,10 +91,8 @@ function DeckDetail({ deck, versionId }: { deck: DeckStats; versionId: number })
     <div className="deck-detail" onClick={(e) => e.stopPropagation()}>
       <div>
         <div className="label" style={{ marginBottom: 8 }}>Main · {list?.main.reduce((a, c) => a + c.qty, 0) ?? '…'}</div>
-        <div className="decklist">
-          {list?.main.map((c) => (
-            <div key={c.name}><span className="q">{c.qty}</span>{c.name}</div>
-          ))}
+        <div className="deck-cols">
+          {list && <DeckList cards={list.main} title={(g, n) => <div className="group-label">{g} <span>{n}</span></div>} />}
         </div>
       </div>
       <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
@@ -119,11 +118,7 @@ function DeckDetail({ deck, versionId }: { deck: DeckStats; versionId: number })
         {list && list.side.length > 0 && (
           <div>
             <div className="label" style={{ marginBottom: 8 }}>Sideboard · {list.side.reduce((a, c) => a + c.qty, 0)}</div>
-            <div className="decklist">
-              {list.side.map((c) => (
-                <div key={c.name}><span className="q">{c.qty}</span>{c.name}</div>
-              ))}
-            </div>
+            <SideList cards={list.side} className="deck-rows two" />
           </div>
         )}
       </div>

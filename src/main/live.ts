@@ -1,4 +1,4 @@
-import type { ArchiveDeck, ArchiveStore, CandidateList } from '../core/archive/archiveStore';
+import type { ArchiveStore, CandidateList } from '../core/archive/archiveStore';
 import { ARCHIVE_WINDOW_DAYS } from '../core/archive/sync';
 import type { ArchiveFormat } from '../core/archive/types';
 import { canonicalCardName, type ArenaCard } from '../core/cards/arenaCardDb';
@@ -7,7 +7,8 @@ import { arenaAvailabilityPrior } from '../core/matching/arenaPrior';
 import { atLeastOne, libraryOdds } from '../core/matching/library';
 import { analyzeOpponent, type OpponentAnalysis } from '../core/matching/opponent';
 import type { MatchRecord, MatchTracker, TrackerEvent } from '../core/match/tracker';
-import type { LibraryView, OpponentDetail, OpponentView } from '../shared/ipc';
+import type { LibraryView, ListDeck, OpponentDetail, OpponentView } from '../shared/ipc';
+import { CardIndex } from './cardIndex';
 
 /** Lists returned to the app's opponent page (the overlay shows only the top few). */
 const DETAIL_LISTS = 300;
@@ -26,7 +27,8 @@ export class LiveAnalysis {
   private libraryTimer: NodeJS.Timeout | null = null;
   /** The match the overlays may show: in progress at startup, or started since. */
   private activeMatchId: string | null = null;
-  private deckCache = new Map<number, ArchiveDeck | null>();
+  private deckCache = new Map<number, ListDeck | null>();
+  readonly index: CardIndex;
 
   /** A match is being played right now (started this session and not over). */
   get inMatch(): boolean {
@@ -42,6 +44,13 @@ export class LiveAnalysis {
   ) {
     this.arenaNames = new Set([...cards.values()].filter((c) => !c.isToken).map((c) => canonicalCardName(c.name)));
     this.prior = arenaAvailabilityPrior(this.arenaNames);
+    this.index = new CardIndex(cards);
+  }
+
+  /** A stored list with its cards typed for grouped display. */
+  listDeck(id: number): ListDeck | null {
+    const d = this.archive.deck(id);
+    return d && { ...d, main: this.index.typed(d.main), side: this.index.typed(d.side) };
   }
 
   /** Drop cached archive lists (call after a sync). */
@@ -131,7 +140,7 @@ export class LiveAnalysis {
     const sidedIn = (name: string, inDeck: number) => (game1Deck ? Math.max(0, inDeck - (g1ByName.get(name) ?? 0)) : 0);
     const cards = libraryOdds(merged, size).map((o) => {
       const m = meta.get(o.grpId)!;
-      return { ...o, ...m, isLand: !!this.cards.get(o.grpId)?.isLand, sidedIn: sidedIn(m.name, m.inDeck) };
+      return { ...o, ...m, ...this.index.info(m.name), isLand: !!this.cards.get(o.grpId)?.isLand, sidedIn: sidedIn(m.name, m.inDeck) };
     });
     let sideboarding: LibraryView['sideboarding'] = null;
     if (game1Deck) {
@@ -240,7 +249,7 @@ export class LiveAnalysis {
     if (!best) return null;
     let deck = this.deckCache.get(best.id);
     if (deck === undefined) {
-      deck = this.archive.deck(best.id);
+      deck = this.listDeck(best.id);
       this.deckCache.set(best.id, deck);
     }
     return deck ? { archetype: top.archetype, probability: top.probability, deck } : null;

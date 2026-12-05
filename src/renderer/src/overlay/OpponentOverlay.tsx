@@ -1,5 +1,8 @@
 import { useState } from 'react';
+import { groupByType } from '../../../shared/cardTypes';
 import type { OpponentView } from '../../../shared/ipc';
+import { CardName } from '../ui/CardPreview';
+import { SideList } from '../ui/DeckList';
 import { pct } from '../ui/format';
 import { useLive } from '../ui/hooks';
 import { OverlayFrame } from './OverlayFrame';
@@ -72,7 +75,7 @@ export function OpponentOverlay() {
           <div className="label"><span>Likely unseen</span><span>in lists · copies</span></div>
           {a.likelyUnseen.slice(0, 7).map((c) => (
             <div className="ov-row" key={c.name}>
-              <span className="n">{c.name}</span>
+              <CardName className="n" name={c.name} />
               <span className="v">{pct(c.probability)}% ×{c.avgCopies.toFixed(1)}</span>
             </div>
           ))}
@@ -84,7 +87,7 @@ export function OpponentOverlay() {
           <div className="label"><span>Likely sideboard</span><span>G2–3</span></div>
           {a.likelySideboard.slice(0, 5).map((c) => (
             <div className="ov-row" key={c.name}>
-              <span className="n">{c.name}</span>
+              <CardName className="n" name={c.name} />
               <span className="v">{pct(c.probability)}% ×{c.avgCopies.toFixed(1)}</span>
             </div>
           ))}
@@ -97,7 +100,7 @@ export function OpponentOverlay() {
             <div className="label"><span>Seen · game {g.gameNumber}</span><span>{g.cards.length}</span></div>
             <div className="seen">
               {g.cards.map((c) => (
-                <span key={c.name}><i>T{c.turn}</i>{c.name}</span>
+                <CardName key={c.name} name={c.name}><i>T{c.turn}</i>{c.name}</CardName>
               ))}
             </div>
           </div>
@@ -119,7 +122,8 @@ function LockedDeck({ locked, seen, onOdds }: { locked: NonNullable<OpponentView
     xs.map((c) => (
       <div key={c.name} className={`ov-row ${seen.has(c.name) ? 'hit' : ''}`}>
         <span className="q">{c.qty}</span>
-        <span className="n">{c.name}</span>
+        <CardName className="n" name={c.name} />
+        <span className="v cmc">{c.group === 'Lands' ? '' : c.cmc}</span>
       </div>
     ));
   return (
@@ -135,20 +139,22 @@ function LockedDeck({ locked, seen, onOdds }: { locked: NonNullable<OpponentView
           <button className="ov-link" onClick={onOdds}>odds</button>
         </div>
       </div>
-      <div className="ov-sec">
-        <div className="label"><span>Main</span><span>{total(deck.main)}</span></div>
-        {rows(deck.main)}
-      </div>
+      {groupByType(deck.main).map((g) => (
+        <div className="ov-sec" key={g.group}>
+          <div className="label"><span>{g.group}</span><span>{total(g.cards)}</span></div>
+          {rows(g.cards)}
+        </div>
+      ))}
       {deck.side.length > 0 && (
         <div className="ov-sec">
           <div className="label"><span>Sideboard</span><span>{total(deck.side)}</span></div>
-          {rows(deck.side)}
+          <SideList cards={deck.side} highlight={seen} className="ov-side" />
         </div>
       )}
       {extra.length > 0 && (
         <div className="ov-sec">
           <div className="label"><span>Seen, not in list</span></div>
-          <div className="seen">{extra.map((n) => <span key={n}>{n}</span>)}</div>
+          <div className="seen">{extra.map((n) => <CardName key={n} name={n} />)}</div>
         </div>
       )}
     </>
