@@ -26,7 +26,7 @@ export function OpponentPage({ matchId, onLatest }: { matchId: string | null; on
   }, [d && d.matchId]);
 
   if (d === null) return null;
-  if (!d) return <section className="card"><div className="empty"><b>No matches yet</b>Start a Bo3 Standard or Explorer match and the opponent's deck shows up here.</div></section>;
+  if (!d) return <section className="card"><div className="empty"><b>No match in progress</b>The opponent's deck shows up here once a Bo3 Standard or Explorer match starts. Past matches open from the Matches page.</div></section>;
 
   const a = d.analysis;
   const seen = new Set(d.seenByGame.flatMap((g) => g.cards.map((c) => c.name)));

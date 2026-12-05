@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { OpponentView } from '../../../shared/ipc';
 import { pct } from '../ui/format';
 import { useLive } from '../ui/hooks';
@@ -5,6 +6,7 @@ import { OverlayFrame } from './OverlayFrame';
 
 export function OpponentOverlay() {
   const v = useLive<OpponentView | null>(window.api.getOpponent, window.api.onOpponent);
+  const [showOdds, setShowOdds] = useState(false);
   if (!v) {
     return (
       <OverlayFrame kind="opponent" title="Opponent">
@@ -13,9 +15,20 @@ export function OpponentOverlay() {
     );
   }
   const a = v.analysis;
-  const seenCount = new Set(v.seenByGame.flatMap((g) => g.cards.map((c) => c.name))).size;
+  const seen = new Set(v.seenByGame.flatMap((g) => g.cards.map((c) => c.name)));
+  const seenCount = seen.size;
+  if (v.locked && !showOdds) {
+    return (
+      <OverlayFrame kind="opponent" title="Opponent" info={`G${v.gameNumber} · ${seenCount} seen`}>
+        <LockedDeck locked={v.locked} seen={seen} onOdds={() => setShowOdds(true)} />
+      </OverlayFrame>
+    );
+  }
   return (
     <OverlayFrame kind="opponent" title="Opponent" info={`G${v.gameNumber} · ${seenCount} seen`}>
+      {v.locked && (
+        <button className="ov-toggle" onClick={() => setShowOdds(false)}>← {v.locked.archetype} decklist</button>
+      )}
       {a.candidates === 0 ? (
         <div className="ov-idle">No {v.format === 'unknown' ? '' : v.format} lists in the archive yet. Sync from the app.</div>
       ) : (
@@ -91,5 +104,53 @@ export function OpponentOverlay() {
         ) : null,
       )}
     </OverlayFrame>
+  );
+}
+
+const BASICS = /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/;
+
+/** Confident read: the best-fitting list's 75, with the cards they've shown in orange. */
+function LockedDeck({ locked, seen, onOdds }: { locked: NonNullable<OpponentView['locked']>; seen: Set<string>; onOdds: () => void }) {
+  const { deck } = locked;
+  const inList = new Set([...deck.main, ...deck.side].map((c) => c.name));
+  const extra = [...seen].filter((n) => !inList.has(n) && !BASICS.test(n));
+  const total = (xs: Array<{ qty: number }>) => xs.reduce((n, c) => n + c.qty, 0);
+  const rows = (xs: typeof deck.main) =>
+    xs.map((c) => (
+      <div key={c.name} className={`ov-row ${seen.has(c.name) ? 'hit' : ''}`}>
+        <span className="q">{c.qty}</span>
+        <span className="n">{c.name}</span>
+      </div>
+    ));
+  return (
+    <>
+      <div className="ov-sec">
+        <div className="ov-row">
+          <span className="n" style={{ fontWeight: 500 }}>{locked.archetype}</span>
+          <span className="v top">{pct(locked.probability)}%</span>
+        </div>
+        <div className="seg"><i style={{ width: `${locked.probability * 100}%` }} /></div>
+        <div className="ov-row">
+          <span className="n dim small">{[deck.eventName, deck.finish, deck.eventDate].filter(Boolean).join(' · ')}</span>
+          <button className="ov-link" onClick={onOdds}>odds</button>
+        </div>
+      </div>
+      <div className="ov-sec">
+        <div className="label"><span>Main</span><span>{total(deck.main)}</span></div>
+        {rows(deck.main)}
+      </div>
+      {deck.side.length > 0 && (
+        <div className="ov-sec">
+          <div className="label"><span>Sideboard</span><span>{total(deck.side)}</span></div>
+          {rows(deck.side)}
+        </div>
+      )}
+      {extra.length > 0 && (
+        <div className="ov-sec">
+          <div className="label"><span>Seen, not in list</span></div>
+          <div className="seen">{extra.map((n) => <span key={n}>{n}</span>)}</div>
+        </div>
+      )}
+    </>
   );
 }

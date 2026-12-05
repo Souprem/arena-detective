@@ -37,6 +37,8 @@ export interface OpponentView {
   opponentName: string | null;
   seenByGame: Array<{ gameNumber: number; cards: Array<{ name: string; turn: number }> }>;
   analysis: OpponentAnalysis;
+  /** Set once one archetype is ≥90% likely: its best-fitting archived list. */
+  locked: { archetype: string; probability: number; deck: ArchiveDeck } | null;
 }
 
 /** Opponent page in the app: a live or stored match, with every list of the likely archetypes. */

@@ -1,16 +1,18 @@
-import type { ArchiveStore, CandidateList } from '../core/archive/archiveStore';
+import type { ArchiveDeck, ArchiveStore, CandidateList } from '../core/archive/archiveStore';
 import { ARCHIVE_WINDOW_DAYS } from '../core/archive/sync';
 import type { ArchiveFormat } from '../core/archive/types';
 import { canonicalCardName, type ArenaCard } from '../core/cards/arenaCardDb';
 import { formatForEvent } from '../core/formats';
 import { arenaAvailabilityPrior } from '../core/matching/arenaPrior';
 import { atLeastOne, libraryOdds } from '../core/matching/library';
-import { analyzeOpponent } from '../core/matching/opponent';
+import { analyzeOpponent, type OpponentAnalysis } from '../core/matching/opponent';
 import type { MatchRecord, MatchTracker, TrackerEvent } from '../core/match/tracker';
 import type { LibraryView, OpponentDetail, OpponentView } from '../shared/ipc';
 
 /** Lists returned to the app's opponent page (the overlay shows only the top few). */
 const DETAIL_LISTS = 300;
+/** Above this archetype probability the overlay switches from odds to the decklist. */
+const LOCK_PROBABILITY = 0.9;
 
 /**
  * Turns tracker events into overlay payloads: my library odds and the opponent analysis.
@@ -24,6 +26,13 @@ export class LiveAnalysis {
   private libraryTimer: NodeJS.Timeout | null = null;
   /** The match the overlays may show: in progress at startup, or started since. */
   private activeMatchId: string | null = null;
+  private deckCache = new Map<number, ArchiveDeck | null>();
+
+  /** A match is being played right now (started this session and not over). */
+  get inMatch(): boolean {
+    const m = this.tracker.currentMatch;
+    return !!m && m.matchId === this.activeMatchId && m.endedAt === null;
+  }
 
   constructor(
     private readonly tracker: MatchTracker,
@@ -38,6 +47,7 @@ export class LiveAnalysis {
   /** Drop cached archive lists (call after a sync). */
   invalidateArchive(): void {
     this.candidates.clear();
+    this.deckCache.clear();
     this.prior = arenaAvailabilityPrior(this.arenaNames);
     const m = this.tracker.currentMatch;
     if (m && m.endedAt === null) this.emit.opponent(this.opponentView(m));
@@ -170,12 +180,12 @@ export class LiveAnalysis {
     if (m && m.matchId === this.activeMatchId && m.endedAt === null && (!matchId || matchId === m.matchId)) {
       return { ...this.liveView(m, DETAIL_LISTS), live: true, outcome: null, gamesWon: 0, gamesLost: 0, startedAt: m.startedAt ?? null };
     }
+    // With no pinned match, only show the match played in this session (just finished), never
+    // an older one from the log.
+    const id = matchId ?? (m && m.matchId === this.activeMatchId ? m.matchId : null);
+    if (!id) return null;
     const db = this.archive.db;
-    const row = (
-      matchId
-        ? db.prepare('SELECT * FROM matches WHERE match_id = ?').get(matchId)
-        : db.prepare(`SELECT * FROM matches WHERE format IN ('standard','pioneer') ORDER BY started_at DESC LIMIT 1`).get()
-    ) as { match_id: string; format: string; opp_name: string | null; outcome: string | null; games_won: number; games_lost: number; started_at: number | null } | undefined;
+    const row = db.prepare('SELECT * FROM matches WHERE match_id = ?').get(id) as { match_id: string; format: string; opp_name: string | null; outcome: string | null; games_won: number; games_lost: number; started_at: number | null } | undefined;
     if (!row) return null;
     const seen = db
       .prepare('SELECT game_number, grp_id, card_name, first_turn FROM opp_cards_seen WHERE match_id = ? ORDER BY game_number, first_turn, grp_id')
@@ -210,14 +220,30 @@ export class LiveAnalysis {
     const game1 = seenByGame.find((g) => g.gameNumber === 1)?.cards.map((c) => c.name) ?? [];
     const later = seenByGame.filter((g) => g.gameNumber > 1).flatMap((g) => g.cards.map((c) => c.name));
     const candidates = fmt === 'unknown' ? [...this.load('standard'), ...this.load('pioneer')] : this.load(fmt);
+    const analysis = analyzeOpponent(candidates, { game1, later }, { gameNumber, priorFactor: this.prior, topLists });
     return {
       matchId,
       gameNumber,
       format: fmt,
       opponentName,
       seenByGame,
-      analysis: analyzeOpponent(candidates, { game1, later }, { gameNumber, priorFactor: this.prior, topLists }),
+      analysis,
+      locked: this.lockedDeck(analysis),
     };
+  }
+
+  /** Once one archetype is ≥ LOCK_PROBABILITY likely, its best-fitting list (for a decklist view). */
+  private lockedDeck(a: OpponentAnalysis): OpponentView['locked'] {
+    const top = a.archetypes[0];
+    if (a.priorOnly || !top || top.probability < LOCK_PROBABILITY) return null;
+    const best = a.lists.find((l) => l.archetype === top.archetype);
+    if (!best) return null;
+    let deck = this.deckCache.get(best.id);
+    if (deck === undefined) {
+      deck = this.archive.deck(best.id);
+      this.deckCache.set(best.id, deck);
+    }
+    return deck ? { archetype: top.archetype, probability: top.probability, deck } : null;
   }
 
   private load(fmt: ArchiveFormat): CandidateList[] {

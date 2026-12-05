@@ -125,8 +125,17 @@ app.whenReady().then(async () => {
   relabel(false);
   overlays.create();
 
+  // Auto mode: panels appear when a match starts and hide shortly after it ends.
+  let hideTimer: NodeJS.Timeout | null = null;
   pipeline.onEvent((e) => {
     live.handle(e);
+    if (e.kind === 'matchStarted') {
+      if (hideTimer) clearTimeout(hideTimer);
+      overlays.setInMatch(true);
+    } else if (e.kind === 'matchEnded') {
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => overlays.setInMatch(live.inMatch), 15_000);
+    }
     switch (e.kind) {
       case 'matchStarted':
         sendApp(IPC.status, pipeline.status());
@@ -149,6 +158,7 @@ app.whenReady().then(async () => {
   });
   // Overlays only ever show a match that is live now, never one replayed from the log.
   live.activate();
+  overlays.setInMatch(live.inMatch);
   const watcher = new ArenaWatcher((front) => {
     overlays.setArenaInFront(front);
     // Dock the panels to the edges of the display Arena is on.
@@ -162,6 +172,12 @@ app.whenReady().then(async () => {
   if (shotDir) {
     // Dev aid: render the app (optionally on a given page) and both overlays to PNGs, then quit.
     overlays.setMode('shown');
+    // Optionally show a stored match in the opponent overlay (there's no live match in dev).
+    const shotMatch = process.env.ARENA_DETECTIVE_SHOT_MATCH;
+    if (shotMatch) {
+      const id = shotMatch === 'latest' ? (db.prepare('SELECT match_id FROM matches ORDER BY started_at DESC LIMIT 1').get() as { match_id: string } | undefined)?.match_id : shotMatch;
+      if (id) setTimeout(() => overlays.broadcast(IPC.opponent, live.opponentDetail(id)), 1500);
+    }
     if (process.env.ARENA_DETECTIVE_PAGE) {
       await mainWindow?.webContents.executeJavaScript(
         `[...document.querySelectorAll('nav button')].find(b => b.textContent === ${JSON.stringify(process.env.ARENA_DETECTIVE_PAGE)})?.click()`,

@@ -44,6 +44,7 @@ export class OverlayManager {
   private overlays = new Map<OverlayKind, OverlayState>();
   private mode: OverlayMode;
   private arenaInFront = false;
+  private inMatch = false;
   private clickThrough = false;
   private display: Display | null = null;
 
@@ -185,14 +186,20 @@ export class OverlayManager {
     this.onModeChange(mode);
   }
 
-  /** Auto mode follows Arena: visible while Arena is the frontmost app. */
+  /** Auto mode follows Arena: visible while Arena is the frontmost app (and a match is on). */
   setArenaInFront(v: boolean): void {
     this.arenaInFront = v;
     this.applyVisibility();
   }
 
+  /** Auto mode only shows the panels during a match. */
+  setInMatch(v: boolean): void {
+    this.inMatch = v;
+    this.applyVisibility();
+  }
+
   private applyVisibility() {
-    const show = this.mode === 'shown' || (this.mode === 'auto' && this.arenaInFront);
+    const show = this.mode === 'shown' || (this.mode === 'auto' && this.arenaInFront && this.inMatch);
     for (const { win } of this.overlays.values()) {
       if (win.isDestroyed()) continue;
       if (show && !win.isVisible()) win.showInactive(); // never steal focus from Arena
