@@ -61,6 +61,47 @@ export function OverlayFrame({
         <span className="ov-caret">{collapsed ? '▾' : '▴'}</span>
       </div>
       {!collapsed && <div className="ov-body" ref={bodyRef}>{children}</div>}
+      <ResizeHandle kind={kind} edge="x" />
+      {!collapsed && <ResizeHandle kind={kind} edge="y" />}
+      <div className="rz-arrow" />
     </div>
   );
+}
+
+/**
+ * Drag handle on the panel's inner edge (x: width) or bottom (y: height). The main process
+ * keeps the panel flush with its screen edge, so the library grows rightward and the
+ * opponent panel leftward. The arrow indicator is driven by the cursor bridge.
+ */
+function ResizeHandle({ kind, edge }: { kind: OverlayKind; edge: 'x' | 'y' }) {
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add('resizing');
+    const start = { x: e.screenX, y: e.screenY, w: window.innerWidth, h: window.innerHeight };
+    let frame = 0;
+    const move = (ev: PointerEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const dx = ev.screenX - start.x;
+        const dy = ev.screenY - start.y;
+        window.api.resizeOverlay(
+          kind,
+          edge === 'x' ? { width: start.w + (kind === 'library' ? dx : -dx) } : { height: start.h + dy },
+        );
+      });
+    };
+    const end = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', end);
+      el.removeEventListener('lostpointercapture', end);
+      document.body.classList.remove('resizing');
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('lostpointercapture', end);
+  };
+  return <div className={`rz rz-${edge}`} data-edge={edge} onPointerDown={onPointerDown} onClick={(e) => e.stopPropagation()} />;
 }

@@ -134,6 +134,8 @@ export interface RendererApi {
   /** `contentHeight`: expanded panels shrink to fit their content (up to their set height). */
   setOverlayCollapsed(kind: OverlayKind, collapsed: boolean, contentHeight?: number): Promise<void>;
   resetOverlayPositions(): Promise<void>;
+  /** Drag-resize from the panel's own handles (inner edge = width, bottom = height). */
+  resizeOverlay(kind: OverlayKind, size: { width?: number; height?: number }): Promise<void>;
   onOverlayExpanded(cb: () => void): () => void;
   getOverlayState(): Promise<OverlayState>;
   onOverlayState(cb: (s: OverlayState) => void): () => void;
@@ -172,6 +174,7 @@ export const IPC = {
   overlayMode: 'overlay:mode:push',
   setOverlayCollapsed: 'overlay:collapse',
   resetOverlayPositions: 'overlay:reset',
+  resizeOverlay: 'overlay:resize',
   overlayExpanded: 'overlay:expanded',
   getOverlayState: 'overlay:state:get',
   overlayState: 'overlay:state:push',

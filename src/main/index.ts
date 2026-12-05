@@ -119,6 +119,7 @@ app.whenReady().then(async () => {
     if (/^https?:\/\//.test(url)) return shell.openExternal(url);
   });
   ipcMain.handle(IPC.resetOverlayPositions, () => overlays.resetPositions());
+  ipcMain.handle(IPC.resizeOverlay, (_e, k: OverlayKind, size: { width?: number; height?: number }) => overlays.resize(k, size));
   ipcMain.handle(IPC.getOverlayState, () => overlays.state());
   ipcMain.handle(IPC.previewCard, (_e, k: OverlayKind, h: { name: string; top: number; height: number } | null) => overlays.previewCard(k, h));
   ipcMain.handle(IPC.previewReady, (_e, name: string) => overlays.previewReady(name));
@@ -207,6 +208,27 @@ app.whenReady().then(async () => {
         if (name === 'opponent') await win.webContents.executeJavaScript(`document.querySelector('.ov-head')?.click()`);
       }
       await new Promise((r) => setTimeout(r, 800));
+    }
+    if (process.env.ARENA_DETECTIVE_SHOT_WAIT) {
+      // Dev aid: report where card names are on screen, then wait (e.g. to move the real cursor there).
+      for (const [name, win] of overlays.windows()) {
+        if (name !== 'library' && name !== 'opponent') continue;
+        const r = await win.webContents.executeJavaScript(`(() => { const r = document.querySelectorAll('.card-name')[2]?.getBoundingClientRect(); return r && { x: r.left + 6, y: r.top + r.height / 2 }; })()`);
+        const b = win.getBounds();
+        if (r) console.log('SHOT card', name, Math.round(b.x + r.x), Math.round(b.y + r.y));
+      }
+      await new Promise((r) => setTimeout(r, Number(process.env.ARENA_DETECTIVE_SHOT_WAIT)));
+      const [, pv] = overlays.windows().find(([n]) => n === 'preview') ?? [];
+      console.log('SHOT preview after wait', pv?.isVisible(), JSON.stringify(pv?.getBounds()));
+      if (process.env.ARENA_DETECTIVE_RESIZE) {
+        for (const [name, win] of overlays.windows()) {
+          if (name !== 'opponent') continue;
+          console.log('SHOT arrow', await win.webContents.executeJavaScript(`document.querySelector('.rz-arrow')?.className + ' ' + document.querySelector('.rz-arrow')?.textContent`));
+          await win.webContents.executeJavaScript(`window.api.resizeOverlay('opponent', { width: 320 })`);
+          await new Promise((r) => setTimeout(r, 300));
+          console.log('SHOT resized', JSON.stringify(win.getBounds()));
+        }
+      }
     }
     // Optionally hover the first card name in each window to show its preview.
     if (process.env.ARENA_DETECTIVE_HOVER) {

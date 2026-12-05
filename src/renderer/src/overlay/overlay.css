@@ -84,3 +84,20 @@
 .ov-sum .pct { font: 11px var(--font-mono); color: var(--accent); }
 .ov-sum .pct.guess { color: var(--text-2); }
 .ov-sum .meta { font: 10px var(--font-mono); color: var(--text-3); }
+
+/* Resize handles (inner edge = width, bottom = height) */
+.ov { position: relative; }
+.rz { position: absolute; z-index: 5; }
+.rz-x { top: 0; bottom: 6px; width: 7px; cursor: ew-resize; }
+.ov-library .rz-x { right: 0; }
+.ov-opponent .rz-x { left: 0; }
+.rz-y { left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+.rz.hot, body.resizing .rz:active { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.rz-x.hot, .rz-x:active { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+.rz-arrow {
+  position: fixed; z-index: 10; pointer-events: none; display: none;
+  transform: translate(-50%, -50%); font-size: 15px; line-height: 1; color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 6px #000;
+}
+.rz-arrow.on { display: block; }
+body.resizing, body.resizing * { user-select: none; }

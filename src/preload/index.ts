@@ -33,6 +33,7 @@ const api: RendererApi = {
   onOverlayMode: (cb) => subscribe(IPC.overlayMode, cb),
   setOverlayCollapsed: (k, c, h) => invoke(IPC.setOverlayCollapsed, k, c, h),
   resetOverlayPositions: () => invoke(IPC.resetOverlayPositions),
+  resizeOverlay: (k, size) => invoke(IPC.resizeOverlay, k, size),
   onOverlayExpanded: (cb) => subscribe(IPC.overlayExpanded, cb),
   getOverlayState: () => invoke(IPC.getOverlayState),
   onOverlayState: (cb) => subscribe(IPC.overlayState, cb),

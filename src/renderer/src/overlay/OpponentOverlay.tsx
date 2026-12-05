@@ -9,7 +9,7 @@ import { OverlayFrame } from './OverlayFrame';
 /**
  * Opponent panel: a one-line bar (best guess + odds); click it to open or minimize.
  * Under 90%: top 3 archetypes and 4 cards to watch for.
- * At 90%+: the best list's spells by type, seen cards in orange; sideboard from game 2.
+ * At 90%+: the best list's main deck by type (lands included), seen cards in orange; sideboard from game 2.
  */
 export function OpponentOverlay() {
   const v = useLive<OpponentView | null>(window.api.getOpponent, window.api.onOpponent);
@@ -98,24 +98,21 @@ function Guessing({ v }: { v: OpponentView }) {
 
 function Confident({ v, seen }: { v: OpponentView; seen: Set<string> }) {
   const deck = v.locked!.deck;
-  const spells = deck.main.filter((c) => c.group !== 'Lands');
-  const lands = deck.main.filter((c) => c.group === 'Lands').reduce((n, c) => n + c.qty, 0);
   const total = (xs: Array<{ qty: number }>) => xs.reduce((n, c) => n + c.qty, 0);
   return (
     <>
-      {groupByType(spells).map((g) => (
+      {groupByType(deck.main).map((g) => (
         <div className="ov-sec" key={g.group}>
           <div className="label"><span>{g.group}</span><span>{total(g.cards)}</span></div>
           {g.cards.map((c) => (
             <div key={c.name} className={`ov-row ${seen.has(c.name) ? 'hit' : ''}`}>
               <span className="q">{c.qty}</span>
               <CardName className="n" name={c.name} />
-              <span className="v cmc">{c.cmc}</span>
+              <span className="v cmc">{g.group === 'Lands' ? '' : c.cmc}</span>
             </div>
           ))}
         </div>
       ))}
-      <div className="muted small">+ {lands} lands</div>
       {v.gameNumber >= 2 && deck.side.length > 0 && (
         <div className="ov-sec">
           <div className="label"><span>Sideboard</span><span>{total(deck.side)}</span></div>

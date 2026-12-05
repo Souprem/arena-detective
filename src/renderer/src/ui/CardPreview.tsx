@@ -98,6 +98,21 @@ export function OverlayPreviewBridge({ kind }: { kind: OverlayKind }) {
         head?.classList.add('hot');
         headHot = head;
       }
+      // Resize handles: show a two-way arrow at the cursor (the system cursor can't change
+      // while another app is frontmost).
+      const arrow = document.querySelector('.rz-arrow') as HTMLElement | null;
+      const handle = el?.closest('.rz') ?? null;
+      if (arrow) {
+        const dragging = document.body.classList.contains('resizing');
+        const edge = handle?.getAttribute('data-edge') ?? (dragging ? arrow.dataset.edge : null);
+        if (edge && p) {
+          arrow.dataset.edge = edge;
+          arrow.textContent = edge === 'x' ? '⇔' : '⇕';
+          arrow.style.left = `${p.x}px`;
+          arrow.style.top = `${p.y}px`;
+          arrow.classList.add('on');
+        } else arrow.classList.remove('on');
+      }
       const card = el?.closest('[data-card]') ?? null;
       if (card === current) return;
       current?.classList.remove('hot');

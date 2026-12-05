@@ -181,8 +181,9 @@ export class OverlayManager {
       transparent: true,
       backgroundColor: '#00000000',
       hasShadow: false,
-      resizable: true,
-      // Docked to the screen edge: resize (width, height, top edge) but never drag around.
+      // Docked to the screen edge and never dragged around. Resizing uses the panel's own
+      // handles (macOS won't show resize cursors for an app that isn't frontmost).
+      resizable: false,
       movable: false,
       // Clicking a panel must not activate this app: that would take focus from Arena (and,
       // in Auto mode, hide the panels or switch Spaces). Clicks still reach the page.
@@ -325,6 +326,25 @@ export class OverlayManager {
     o.win.setBounds({ ...b, height });
     setTimeout(() => (o.placing = false), 400);
   }
+
+  /** Resize from a handle drag; the panel stays flush with its edge. */
+  resize(kind: OverlayKind, size: { width?: number; height?: number }): void {
+    const o = this.overlays.get(kind);
+    if (!o || !this.display) return;
+    const a = this.display.workArea;
+    const p = { ...o.placement };
+    if (size.width !== undefined) p.width = Math.round(Math.max(200, Math.min(a.width / 3, size.width)));
+    if (size.height !== undefined && !o.collapsed) {
+      p.height = Math.round(Math.max(HEADER_HEIGHT * 4, Math.min(a.height - p.top, size.height)));
+      // A fitted panel being dragged taller or shorter sets its new maximum.
+      o.contentHeight = null;
+    }
+    o.placement = p;
+    this.apply(o);
+    clearTimeout(this.resizeSave);
+    this.resizeSave = setTimeout(() => this.store.setSetting(`overlay.v4.${kind}`, JSON.stringify(o.placement)), 300);
+  }
+  private resizeSave: NodeJS.Timeout | undefined;
 
   setCollapsed(kind: OverlayKind, collapsed: boolean, contentHeight?: number): void {
     const o = this.overlays.get(kind);
