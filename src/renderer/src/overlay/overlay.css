@@ -14,7 +14,8 @@
 }
 .ov.collapsed .ov-head { border-bottom: 0; }
 .ov-head { cursor: pointer; }
-.ov-head:hover { background: rgba(255, 255, 255, 0.04); }
+.ov-head:hover, .ov-head.hot { background: rgba(255, 255, 255, 0.04); }
+.card-name.hot { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
 .ov-head .label { flex: 1; display: flex; gap: 8px; }
 .ov-head .label b { font-weight: 500; color: var(--text-2); }
 .ov-head button { -webkit-app-region: no-drag; width: 20px; height: 20px; border-radius: 5px; color: var(--text-3); font: 12px var(--font-mono); }

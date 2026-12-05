@@ -141,6 +141,8 @@ export interface RendererApi {
   previewCard(kind: OverlayKind, hover: { name: string; top: number; height: number } | null): Promise<void>;
   /** Preview window: the card to show, and a signal once its image has loaded. */
   onPreviewCard(cb: (name: string | null) => void): () => void;
+  /** Overlay panels: cursor position inside the panel (null when outside), polled by the main process. */
+  onOverlayCursor(cb: (p: { x: number; y: number } | null) => void): () => void;
   previewReady(name: string): Promise<void>;
   /** Brings the main app window to the front. */
   showApp(): Promise<void>;
@@ -176,5 +178,6 @@ export const IPC = {
   showApp: 'app:show',
   previewCard: 'preview:hover',
   previewPush: 'preview:card',
+  overlayCursor: 'overlay:cursor',
   previewReady: 'preview:ready',
 } as const;

@@ -22,10 +22,13 @@ export class ArenaWatcher {
     const tick = () => {
       if (this.busy) return;
       this.busy = true;
-      execFile('/bin/sh', ['-c', 'lsappinfo info -only bundleid "$(lsappinfo front)"'], { timeout: 2000 }, (err, out) => {
+      execFile('/bin/sh', ['-c', 'lsappinfo info -only bundleid,pid "$(lsappinfo front)"'], { timeout: 2000 }, (err, out) => {
         this.busy = false;
         if (err) return;
         const id = /bundleID="([^"]*)"/i.exec(out)?.[1] ?? '';
+        const pid = Number(/pid\s*=\s*(\d+)/i.exec(out)?.[1] ?? 0);
+        // Our own windows coming forward (e.g. a click on an overlay) don't mean Arena left.
+        if (pid === process.pid) return;
         const front = id === ARENA_BUNDLE_ID;
         if (front !== this.front) {
           this.front = front;

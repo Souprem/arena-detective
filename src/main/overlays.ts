@@ -58,6 +58,9 @@ export class OverlayManager {
   private badges = new Map<number, BrowserWindow>();
   private preview: BrowserWindow | null = null;
   private previewName: string | null = null;
+  private cursorTimer: NodeJS.Timeout | null = null;
+  /** Last cursor position sent to each panel (null = outside it). */
+  private cursorIn = new Map<OverlayKind, string | null>();
 
   constructor(
     private readonly store: Store,
@@ -81,6 +84,32 @@ export class OverlayManager {
     this.syncBadges();
     this.createPreview();
     this.applyVisibility();
+  }
+
+  /**
+   * macOS doesn't reliably deliver mouse-move/hover events to windows of an app that isn't
+   * frontmost, so while the panels are visible we poll the cursor and tell each panel where it
+   * is (panel-relative CSS px); the page finds the card name under it.
+   */
+  private trackCursor(on: boolean) {
+    if (on && !this.cursorTimer) {
+      this.cursorTimer = setInterval(() => {
+        const p = screen.getCursorScreenPoint();
+        for (const [kind, o] of this.overlays) {
+          if (o.win.isDestroyed() || !o.win.isVisible()) continue;
+          const b = o.win.getBounds();
+          const inside = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
+          const key = inside ? `${p.x - b.x},${p.y - b.y}` : null;
+          if (this.cursorIn.get(kind) === key) continue;
+          this.cursorIn.set(kind, key);
+          o.win.webContents.send(IPC.overlayCursor, inside ? { x: p.x - b.x, y: p.y - b.y } : null);
+        }
+      }, 33);
+    } else if (!on && this.cursorTimer) {
+      clearInterval(this.cursorTimer);
+      this.cursorTimer = null;
+      this.cursorIn.clear();
+    }
   }
 
   /** One small, click-through window that shows the hovered card next to its panel. */
@@ -155,6 +184,10 @@ export class OverlayManager {
       resizable: true,
       // Docked to the screen edge: resize (width, height, top edge) but never drag around.
       movable: false,
+      // Clicking a panel must not activate this app: that would take focus from Arena (and,
+      // in Auto mode, hide the panels or switch Spaces). Clicks still reach the page.
+      focusable: false,
+      acceptFirstMouse: true,
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
@@ -221,6 +254,7 @@ export class OverlayManager {
         hasShadow: false,
         resizable: false,
         movable: false,
+        acceptFirstMouse: true,
         minimizable: false,
         maximizable: false,
         fullscreenable: false,
@@ -333,6 +367,7 @@ export class OverlayManager {
   private applyVisibility() {
     const show = this.panelsShown();
     if (!show && this.preview?.isVisible()) this.preview.hide();
+    this.trackCursor(show);
     for (const { win } of this.overlays.values()) {
       if (win.isDestroyed()) continue;
       if (show && !win.isVisible()) win.showInactive(); // never steal focus from Arena
@@ -362,6 +397,7 @@ export class OverlayManager {
   }
 
   destroy(): void {
+    this.trackCursor(false);
     globalShortcut.unregisterAll();
     for (const { win } of this.overlays.values()) if (!win.isDestroyed()) win.destroy();
     for (const win of this.badges.values()) if (!win.isDestroyed()) win.destroy();

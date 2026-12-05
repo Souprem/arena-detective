@@ -11,12 +11,16 @@ const emit = (h: Hover) => window.dispatchEvent(new CustomEvent<Hover>(EVENT, { 
 
 export const cardImageUrl = (name: string) => `card-img://card/${encodeURIComponent(name)}`;
 
+/** In overlay panels hover comes from the main process's cursor polling, not DOM mouse events. */
+let cursorDriven = false;
+
 export function CardName({ name, children, className }: { name: string; children?: ReactNode; className?: string }) {
   return (
     <span
       className={`card-name ${className ?? ''}`}
-      onMouseEnter={(e) => emit({ name, rect: e.currentTarget.getBoundingClientRect() })}
-      onMouseLeave={() => emit(null)}
+      data-card={name}
+      onMouseEnter={(e) => !cursorDriven && emit({ name, rect: e.currentTarget.getBoundingClientRect() })}
+      onMouseLeave={() => !cursorDriven && emit(null)}
     >
       {children ?? name}
     </span>
@@ -82,9 +86,25 @@ function useHover(onChange: (h: Hover) => void) {
 export function OverlayPreviewBridge({ kind }: { kind: OverlayKind }) {
   useHover((h) => window.api.previewCard(kind, h && { name: h.name, top: h.rect.top, height: h.rect.height }));
   useEffect(() => {
-    const hide = () => window.api.previewCard(kind, null);
-    document.addEventListener('mouseleave', hide);
-    return () => document.removeEventListener('mouseleave', hide);
+    cursorDriven = true;
+    let current: Element | null = null;
+    let headHot: Element | null = null;
+    return window.api.onOverlayCursor((p) => {
+      const el = p ? document.elementFromPoint(p.x, p.y) : null;
+      // Header hover highlight (CSS :hover isn't reliable either).
+      const head = el?.closest('.ov-head') ?? null;
+      if (head !== headHot) {
+        headHot?.classList.remove('hot');
+        head?.classList.add('hot');
+        headHot = head;
+      }
+      const card = el?.closest('[data-card]') ?? null;
+      if (card === current) return;
+      current?.classList.remove('hot');
+      card?.classList.add('hot');
+      current = card;
+      emit(card ? { name: card.getAttribute('data-card')!, rect: card.getBoundingClientRect() } : null);
+    });
   }, [kind]);
   return null;
 }

@@ -39,6 +39,7 @@ const api: RendererApi = {
   showApp: () => invoke(IPC.showApp),
   previewCard: (k, h) => invoke(IPC.previewCard, k, h),
   onPreviewCard: (cb) => subscribe(IPC.previewPush, cb),
+  onOverlayCursor: (cb) => subscribe(IPC.overlayCursor, cb),
   previewReady: (name) => invoke(IPC.previewReady, name),
 };
 

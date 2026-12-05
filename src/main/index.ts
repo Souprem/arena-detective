@@ -211,7 +211,11 @@ app.whenReady().then(async () => {
     // Optionally hover the first card name in each window to show its preview.
     if (process.env.ARENA_DETECTIVE_HOVER) {
       for (const [, win] of overlays.windows()) {
-        await win.webContents.executeJavaScript(`document.querySelectorAll('.card-name')[${Number(process.env.ARENA_DETECTIVE_HOVER) || 0}]?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+        // Same path as real use: a cursor position from the main process, over the Nth card name.
+        const pt = (await win.webContents.executeJavaScript(
+          `(() => { const r = document.querySelectorAll('.card-name')[${Number(process.env.ARENA_DETECTIVE_HOVER) || 0}]?.getBoundingClientRect(); return r ? { x: r.left + 5, y: r.top + r.height / 2 } : null; })()`,
+        )) as { x: number; y: number } | null;
+        if (pt) win.webContents.send(IPC.overlayCursor, pt);
       }
       await new Promise((r) => setTimeout(r, 2500));
     }
