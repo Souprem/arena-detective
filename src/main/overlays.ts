@@ -11,8 +11,8 @@ const DEFAULT_SIZE: Record<OverlayKind, { width: number; height: number }> = {
   library: { width: 240, height: 560 },
   opponent: { width: 250, height: 520 },
 };
-/** Panels that sit as a one-line bar and open on hover. */
-const HOVER_EXPAND: Record<OverlayKind, boolean> = { library: false, opponent: true };
+/** Panels that start as a one-line bar (click the bar to open). */
+const START_COLLAPSED: Record<OverlayKind, boolean> = { library: false, opponent: true };
 /** Which screen edge each panel docks to by default: my deck left, the opponent right. */
 const DEFAULT_SIDE: Record<OverlayKind, Side> = { library: 'left', opponent: 'right' };
 
@@ -126,10 +126,12 @@ export class OverlayManager {
     const y = Math.max(a.y, Math.min(a.y + a.height - PREVIEW.height, mid - PREVIEW.height / 2));
     win.setBounds({ x: Math.round(x), y: Math.round(y), width: PREVIEW.width, height: PREVIEW.height });
     if (this.previewName !== hover.name) {
-      // Hide until the new image has loaded, so the old card never flashes.
-      win.hide();
+      // Hidden: show once the image is ready. Already showing: the window swaps to the new
+      // card when it has decoded (no hide/show flicker between cards).
+      const switching = win.isVisible();
       this.previewName = hover.name;
       win.webContents.send(IPC.previewPush, hover.name);
+      if (switching) return;
     }
   }
 
@@ -169,8 +171,8 @@ export class OverlayManager {
     // fullscreen Spaces, which removes the Dock icon. The NSPanel type covers fullscreen already.
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     this.load(win, kind);
-    // Panels open expanded, except hover-expand bars (the renderer starts the same way).
-    const state: OverlayState = { kind, win, placement, collapsed: HOVER_EXPAND[kind], placing: false, contentHeight: null };
+    // Same starting state as the renderer: library open, opponent as a bar.
+    const state: OverlayState = { kind, win, placement, collapsed: START_COLLAPSED[kind], placing: false, contentHeight: null };
     if (state.collapsed) this.apply(state);
     let t: NodeJS.Timeout | null = null;
     const persist = () => {
@@ -274,7 +276,7 @@ export class OverlayManager {
   resetPositions(): void {
     for (const o of this.overlays.values()) {
       o.placement = this.defaultPlacement(o.kind);
-      o.collapsed = HOVER_EXPAND[o.kind];
+      o.collapsed = START_COLLAPSED[o.kind];
       this.store.setSetting(`overlay.v4.${o.kind}`, JSON.stringify(o.placement));
       this.apply(o);
       if (!o.win.isDestroyed()) o.win.webContents.send(IPC.overlayExpanded);

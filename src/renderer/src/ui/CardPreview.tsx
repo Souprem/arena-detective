@@ -57,15 +57,20 @@ export function CardPreviewHost() {
   );
 }
 
-/** Shared hover debounce: a short delay so sweeping across a list doesn't flash every card. */
+/**
+ * Shared hover timing: show almost immediately (a tiny delay skips cards the mouse merely
+ * sweeps over), and delay hiding briefly so moving from one card to the next swaps the image
+ * instead of hiding and re-showing it.
+ */
+const SHOW_DELAY_MS = 30;
+const HIDE_DELAY_MS = 90;
 function useHover(onChange: (h: Hover) => void) {
   useEffect(() => {
     let t: number | undefined;
     const h = (e: Event) => {
       const d = (e as CustomEvent<Hover>).detail;
       clearTimeout(t);
-      if (d) t = window.setTimeout(() => onChange(d), 120);
-      else onChange(null);
+      t = window.setTimeout(() => onChange(d), d ? SHOW_DELAY_MS : HIDE_DELAY_MS);
     };
     window.addEventListener(EVENT, h);
     return () => (window.removeEventListener(EVENT, h), clearTimeout(t));
@@ -86,8 +91,24 @@ export function OverlayPreviewBridge({ kind }: { kind: OverlayKind }) {
 
 /** The preview window's content: one card image filling the window. */
 export function PreviewWindow() {
-  const [name, setName] = useState<string | null>(null);
-  useEffect(() => window.api.onPreviewCard(setName), []);
-  if (!name) return null;
-  return <img className="preview-window" key={name} src={cardImageUrl(name)} alt={name} onLoad={() => window.api.previewReady(name)} />;
+  // `shown` stays on screen until the next card's image has decoded, then swaps in one frame.
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(
+    () =>
+      window.api.onPreviewCard((name) => {
+        if (!name) return;
+        const img = new Image();
+        img.src = cardImageUrl(name);
+        img
+          .decode()
+          .then(() => {
+            setShown(name);
+            requestAnimationFrame(() => window.api.previewReady(name));
+          })
+          .catch(() => {});
+      }),
+    [],
+  );
+  if (!shown) return null;
+  return <img className="preview-window" src={cardImageUrl(shown)} alt={shown} />;
 }

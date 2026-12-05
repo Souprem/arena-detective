@@ -17,7 +17,7 @@ export function LibraryOverlay() {
   }
   const topNext = Math.max(0, ...lib.cards.filter((c) => !c.isLand).map((c) => c.next));
   return (
-    <OverlayFrame kind="library" title="Library" info={`${lib.librarySize} · G${lib.gameNumber}`}>
+    <OverlayFrame kind="library" title="Library" info={`${lib.librarySize} left · Land ${pct(lib.land.next)}% · G${lib.gameNumber}`}>
       <div className="land-line">
         <span>Land next <b>{pct(lib.land.next)}%</b></span>
         <span>in 2 <b>{pct(lib.land.within[1])}%</b></span>

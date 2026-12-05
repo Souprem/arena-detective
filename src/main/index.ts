@@ -201,10 +201,10 @@ app.whenReady().then(async () => {
       );
     }
     await new Promise((r) => setTimeout(r, 2500));
-    // Optionally open hover-expand panels (as if the mouse were over them).
+    // Optionally click the opponent bar open.
     if (process.env.ARENA_DETECTIVE_EXPAND) {
-      for (const [, win] of overlays.windows()) {
-        await win.webContents.executeJavaScript(`document.querySelector('.ov')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+      for (const [name, win] of overlays.windows()) {
+        if (name === 'opponent') await win.webContents.executeJavaScript(`document.querySelector('.ov-head')?.click()`);
       }
       await new Promise((r) => setTimeout(r, 800));
     }

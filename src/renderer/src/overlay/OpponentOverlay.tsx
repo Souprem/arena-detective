@@ -7,7 +7,7 @@ import { useLive } from '../ui/hooks';
 import { OverlayFrame } from './OverlayFrame';
 
 /**
- * Opponent panel: a one-line bar (best guess + odds) that opens on hover.
+ * Opponent panel: a one-line bar (best guess + odds); click it to open or minimize.
  * Under 90%: top 3 archetypes and 4 cards to watch for.
  * At 90%+: the best list's spells by type, seen cards in orange; sideboard from game 2.
  */
@@ -43,7 +43,7 @@ export function OpponentOverlay() {
   );
 
   return (
-    <OverlayFrame kind="opponent" title="Opponent" summary={summary} hoverExpand>
+    <OverlayFrame kind="opponent" title="Opponent" summary={summary} startCollapsed fitContent>
       {!v ? (
         <div className="ov-idle">Waiting for a match…</div>
       ) : v.locked ? (
