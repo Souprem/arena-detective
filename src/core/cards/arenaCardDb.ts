@@ -105,6 +105,9 @@ function stripMarkup(s: string): string {
  */
 export function canonicalCardName(name: string): string {
   return name
+    .normalize('NFC')
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, ' ')
     .replace(/^A-/, '')
     .split(' // ')[0]!
     .trim();
