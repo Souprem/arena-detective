@@ -27,6 +27,12 @@ export interface MatchOptions {
   tauDays?: number;
   /** Penalty per seen card missing from a list. */
   epsilon?: number;
+  /**
+   * "Deck not in the archive" hypothesis: its prior as a share of the total list prior, and the
+   * likelihood of each seen card under it. Stops a poor best match from reaching ~100%.
+   */
+  unknownShare?: number;
+  unknownCardLikelihood?: number;
   /** Extra prior multiplier per list (e.g. down-weight lists with cards not on Arena). */
   priorFactor?: (l: CandidateList) => number;
   /** Cards ignored as evidence (e.g. basic lands, which say little about the archetype). */
@@ -72,6 +78,8 @@ export interface OpponentAnalysis {
   candidates: number;
   /** True when no seen card has been matched yet, so output is just the metagame prior. */
   priorOnly: boolean;
+  /** Probability that the opponent's deck isn't represented in the archive. */
+  unknownProbability: number;
 }
 
 const BASICS = new Set(['Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes']);
@@ -88,21 +96,35 @@ export function analyzeOpponent(candidates: CandidateList[], seen: SeenCards, op
   const seenAll = new Set([...g1, ...later]);
 
   if (!candidates.length) {
-    return { archetypes: [], lists: [], likelyUnseen: [], likelySideboard: [], candidates: 0, priorOnly: true };
+    return { archetypes: [], lists: [], likelyUnseen: [], likelySideboard: [], candidates: 0, priorOnly: true, unknownProbability: 1 };
   }
 
   // Unnormalized log posteriors.
-  const logPost = candidates.map((l) => {
+  const logPrior = candidates.map((l) => {
     const age = l.eventDate ? Math.max(0, (now - Date.parse(l.eventDate)) / 86400_000) : 30;
-    let lp = -age / tau + Math.log(Math.max(1e-9, opts.priorFactor?.(l) ?? 1));
+    return -age / tau + Math.log(Math.max(1e-9, opts.priorFactor?.(l) ?? 1));
+  });
+  const logPost = candidates.map((l, i) => {
+    let lp = logPrior[i]!;
     for (const c of g1) if (!l.main.has(c)) lp += logEps;
     for (const c of later) if (!l.main.has(c) && !l.side.has(c)) lp += logEps;
     return lp;
   });
-  const max = Math.max(...logPost);
+  const maxPrior = Math.max(...logPrior);
+  const logPriorMass = maxPrior + Math.log(logPrior.reduce((a, lp) => a + Math.exp(lp - maxPrior), 0));
+  const logUnknown =
+    logPriorMass + Math.log(opts.unknownShare ?? 0.1) + seenAll.size * Math.log(opts.unknownCardLikelihood ?? 0.15);
+  const max = Math.max(...logPost, logUnknown);
   const unnorm = logPost.map((lp) => Math.exp(lp - max));
-  const z = unnorm.reduce((a, b) => a + b, 0);
+  const unknownUnnorm = Math.exp(logUnknown - max);
+  const z = unnorm.reduce((a, b) => a + b, 0) + unknownUnnorm;
   const post = unnorm.map((p) => p / z);
+  const unknownProbability = seenAll.size ? unknownUnnorm / z : 0;
+  // Before any evidence, show the plain metagame (no "unknown" mass).
+  if (!seenAll.size) {
+    const zl = unnorm.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < post.length; i++) post[i] = unnorm[i]! / zl;
+  }
 
   // Archetypes.
   const arch = new Map<string, { p: number; n: number }>();
@@ -135,11 +157,13 @@ export function analyzeOpponent(candidates: CandidateList[], seen: SeenCards, op
     };
   });
 
-  // Likely cards: posterior-weighted inclusion and average copies.
+  // Likely cards: inclusion rate and average copies among the matching lists (conditional on the
+  // deck being one of them, so the unknown mass doesn't shrink every percentage).
+  const listMass = post.reduce((a, b) => a + b, 0) || 1;
   const accumulate = (board: 'main' | 'side') => {
     const acc = new Map<string, { p: number; copies: number }>();
     candidates.forEach((l, i) => {
-      const w = post[i]!;
+      const w = post[i]! / listMass;
       if (w < 1e-6) return;
       for (const [name, qty] of l[board]) {
         const a = acc.get(name) ?? { p: 0, copies: 0 };
@@ -162,6 +186,7 @@ export function analyzeOpponent(candidates: CandidateList[], seen: SeenCards, op
     likelySideboard: opts.gameNumber >= 2 || later.length ? accumulate('side') : [],
     candidates: candidates.length,
     priorOnly: seenAll.size === 0,
+    unknownProbability,
   };
 }
 

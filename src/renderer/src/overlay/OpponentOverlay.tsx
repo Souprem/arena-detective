@@ -22,15 +22,24 @@ export function OpponentOverlay() {
         <div className="ov-split">
           <div className="ov-sec">
             <div className="label"><span>{a.priorOnly ? 'Meta' : 'Archetype'}</span></div>
-            {a.archetypes.slice(0, 5).map((x, i) => (
-              <div key={x.archetype}>
-                <div className="ov-row">
-                  <span className="n">{x.archetype}</span>
-                  <span className={`v ${i === 0 && !a.priorOnly ? 'top' : ''}`}>{pct(x.probability)}%</span>
+            {a.archetypes.slice(0, a.unknownProbability > 0.05 ? 4 : 5).map((x, i) => {
+              const lead = i === 0 && !a.priorOnly && x.probability > a.unknownProbability;
+              return (
+                <div key={x.archetype}>
+                  <div className="ov-row">
+                    <span className="n">{x.archetype}</span>
+                    <span className={`v ${lead ? 'top' : ''}`}>{pct(x.probability)}%</span>
+                  </div>
+                  {lead && <div className="seg"><i style={{ width: `${x.probability * 100}%` }} /></div>}
                 </div>
-                {i === 0 && !a.priorOnly && <div className="seg"><i style={{ width: `${x.probability * 100}%` }} /></div>}
+              );
+            })}
+            {a.unknownProbability > 0.05 && (
+              <div className="ov-row out" title="No archived list explains the cards seen so far">
+                <span className="n">Not in archive</span>
+                <span className="v">{pct(a.unknownProbability)}%</span>
               </div>
-            ))}
+            )}
           </div>
           <div className="ov-sec">
             <div className="label"><span>Best lists</span></div>

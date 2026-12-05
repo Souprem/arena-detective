@@ -190,6 +190,15 @@ M1, M2 and M5 are independent and can be built in parallel after M0.
   Two sanitized Bo3 fixtures are in `tests/fixtures/`, with 18 tests passing.
   `npm run smoke` boots Electron and ingests the logs.
 
+- **2026-12-04 (later):** M2–M7 non-UI work done: storage and stats, scrapers (MTGTop8 and
+  mtgdecks.net working; MTGGoldfish decklists are robots-disallowed and Cloudflare-blocked, so it's
+  off by default), cross-site dedupe, archetype normalization, background sync in a utility
+  process, opponent matching with a "not in archive" hypothesis, and deck and opponent labels.
+  UI is built: the app is option A "Cockpit", the overlays are option 01 "Instrument Panel".
+  A sample sync of 60 lists correctly identified one opponent (Dimir Mission) and left the two
+  decks it couldn't explain unlabelled. A full first sync takes about 2 hours; daily syncs take
+  a few minutes. 83 tests pass.
+
 ## 10. Open questions
 
 1. Confirm "Pioneer" means the Explorer queue (§2.1).

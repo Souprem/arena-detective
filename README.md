@@ -16,6 +16,7 @@ npm run replay       # replay your Player-prev.log + Player.log and print matche
 npm run replay -- path/to/Player.log --check-library --verbose
 npm run sanitize-log -- <in.log> tests/fixtures/<name>.log.gz --match <matchId-prefix>
 npm run smoke        # build, boot Electron, print pipeline status, quit
+npm run sync-archive -- <db> --max 15   # small archive sync from the CLI
 ```
 
 See [docs/requirements.md](docs/requirements.md) and [docs/plan.md](docs/plan.md).

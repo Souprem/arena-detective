@@ -37,7 +37,8 @@ describe('analyzeOpponent', () => {
   it('narrows to the archetype that plays the seen cards', () => {
     const a = analyzeOpponent(archive, { game1: ['Thoughtseize', 'Swamp'], later: [] }, { gameNumber: 1, now });
     expect(a.archetypes[0]!.archetype).toBe('Rakdos Midrange');
-    expect(a.archetypes[0]!.probability).toBeGreaterThan(0.95);
+    // One informative card: confident, with a little mass left for "not in the archive".
+    expect(a.archetypes[0]!.probability).toBeGreaterThan(0.9);
     expect(a.lists[0]!.archetype).toBe('Rakdos Midrange');
     expect(a.lists[0]!.seenTotal).toBe(1); // basics are not evidence
     const unseen = a.likelyUnseen.map((c) => c.name);
@@ -76,6 +77,19 @@ describe('analyzeOpponent', () => {
     });
     // List 1 has Bloodtithe Harvester (not "on Arena" here), list 2 is fully available.
     expect(a.lists[0]!.eventDate).toBe('2026-11-25');
+  });
+});
+
+describe('unknown decks', () => {
+  it('does not force a confident label when no list explains the cards', () => {
+    const a = analyzeOpponent(archive, { game1: ['Lotus Field', 'Memory Deluge', 'Blood Sun', 'Strict Proctor', 'Opt'], later: [] }, { gameNumber: 1, now });
+    expect(a.unknownProbability).toBeGreaterThan(0.9);
+    expect(a.archetypes[0]!.probability).toBeLessThan(0.1);
+  });
+
+  it('stays confident when the cards fit', () => {
+    const a = analyzeOpponent(archive, { game1: ['Arclight Phoenix', 'Opt', 'Fiery Impulse'], later: [] }, { gameNumber: 1, now });
+    expect(a.unknownProbability).toBeLessThan(0.01);
   });
 });
 
