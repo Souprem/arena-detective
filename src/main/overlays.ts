@@ -128,7 +128,7 @@ export class OverlayManager {
       skipTaskbar: true,
       alwaysOnTop: true,
       show: false,
-      webPreferences: { preload: this.preload, contextIsolation: true, sandbox: false },
+      webPreferences: { preload: this.preload, contextIsolation: true, sandbox: false, backgroundThrottling: false },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
@@ -198,7 +198,7 @@ export class OverlayManager {
       minWidth: 200,
       minHeight: HEADER_HEIGHT,
       title: kind === 'library' ? 'Library' : 'Opponent',
-      webPreferences: { preload: this.preload, contextIsolation: true, sandbox: false },
+      webPreferences: { preload: this.preload, contextIsolation: true, sandbox: false, backgroundThrottling: false },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
     // skipTransformProcessType: Electron otherwise flips the app to a UI-element process to join
@@ -263,7 +263,7 @@ export class OverlayManager {
         alwaysOnTop: true,
         show: false,
         title: 'Arena Detective',
-        webPreferences: { preload: this.preload, contextIsolation: true, sandbox: false },
+        webPreferences: { preload: this.preload, contextIsolation: true, sandbox: false, backgroundThrottling: false },
       });
       win.setAlwaysOnTop(true, 'screen-saver');
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });

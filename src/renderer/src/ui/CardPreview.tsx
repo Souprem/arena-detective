@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { OverlayKind } from '../../../shared/ipc';
 
 /**
@@ -137,8 +138,10 @@ export function PreviewWindow() {
         img
           .decode()
           .then(() => {
-            setShown(name);
-            requestAnimationFrame(() => window.api.previewReady(name));
+            // Commit the new image now and tell the main process to show the window. No
+            // requestAnimationFrame here: frames don't run while this window is hidden.
+            flushSync(() => setShown(name));
+            window.api.previewReady(name);
           })
           .catch(() => {});
       }),
