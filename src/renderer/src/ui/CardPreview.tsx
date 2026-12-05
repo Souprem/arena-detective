@@ -10,7 +10,23 @@ const emit = (h: Hover) => window.dispatchEvent(new CustomEvent<Hover>(EVENT, { 
 
 export const cardImageUrl = (name: string) => `card-img://card/${encodeURIComponent(name)}`;
 
+/**
+ * Loads a card's image as soon as its name is shown, so the hover popup is instant. The main
+ * process fetches each image once (rate-limited) and caches it on disk; the browser keeps it
+ * in memory for this window.
+ */
+const prefetched = new Set<string>();
+const preloaded: HTMLImageElement[] = [];
+function prefetch(name: string) {
+  if (prefetched.has(name)) return;
+  prefetched.add(name);
+  const img = new Image();
+  img.src = cardImageUrl(name);
+  preloaded.push(img); // keep a reference so the decoded image stays cached
+}
+
 export function CardName({ name, children, className }: { name: string; children?: ReactNode; className?: string }) {
+  useEffect(() => prefetch(name), [name]);
   return (
     <span
       className={`card-name ${className ?? ''}`}
