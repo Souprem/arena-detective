@@ -29,6 +29,10 @@ export interface DeckStats {
   deckId: string;
   name: string;
   archetypeOverride: string | null;
+  /** Best archive match, see labelMyDecks. */
+  archetypeAuto: string | null;
+  /** What to display: the user's override, else the automatic label. */
+  archetype: string | null;
   formats: string[];
   lastPlayed: number | null;
   matches: WinLoss;
@@ -57,7 +61,7 @@ export function deckStats(db: Db, f: StatsFilter = {}): DeckStats[] {
   const w = where(f);
   const rows = db
     .prepare(
-      `SELECT d.deck_id, d.name, d.archetype_override, dv.id AS version_id, dv.version_no, dv.arena_version,
+      `SELECT d.deck_id, d.name, d.archetype_override, d.archetype_auto, dv.id AS version_id, dv.version_no, dv.arena_version,
               dv.first_seen, GROUP_CONCAT(DISTINCT m.format) AS formats, MAX(m.started_at) AS last_played,
               SUM(m.outcome = 'win') AS mw, SUM(m.outcome = 'loss') AS ml,
               SUM(m.games_won) AS gw, SUM(m.games_lost) AS gl
@@ -77,6 +81,8 @@ export function deckStats(db: Db, f: StatsFilter = {}): DeckStats[] {
         deckId: r.deck_id,
         name: r.name,
         archetypeOverride: r.archetype_override,
+        archetypeAuto: r.archetype_auto,
+        archetype: r.archetype_override ?? r.archetype_auto ?? null,
         formats: [],
         lastPlayed: null,
         matches: wl(0, 0),

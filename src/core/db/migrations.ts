@@ -141,4 +141,8 @@ export const MIGRATIONS: string[] = [
     error       TEXT
   );
   `,
+  /* 2: automatic archetype labels for my decks */ `
+  ALTER TABLE decks ADD COLUMN archetype_auto TEXT;
+  ALTER TABLE decks ADD COLUMN archetype_score REAL;
+  `,
 ];

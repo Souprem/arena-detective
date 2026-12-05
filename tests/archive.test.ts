@@ -112,3 +112,20 @@ describe('syncArchive', () => {
     expect(syncDue(now - 25 * 3600_000, now)).toBe(true);
   });
 });
+
+describe('labelMyDecks', () => {
+  it('stores an automatic archetype label for my decks', async () => {
+    const { Store } = await import('../src/core/db/store');
+    const { labelMyDecks } = await import('../src/core/matching/labelDecks');
+    const db = openDb(':memory:');
+    const archive = new ArchiveStore(db);
+    const today = new Date().toISOString().slice(0, 10);
+    archive.saveDeck(raw('p1', 'Izzet Phoenix', today, [['Arclight Phoenix', 4], ['Opt', 4], ['Island', 8]]));
+    archive.saveDeck(raw('r1', 'Rakdos Midrange', today, [['Thoughtseize', 4], ['Swamp', 8]]));
+    const store = new Store(db);
+    store.upsertDeckVersion({ deckId: 'mine', name: 'Birds', arenaVersion: 1, main: [{ grpId: 1, qty: 4 }, { grpId: 2, qty: 4 }, { grpId: 3, qty: 8 }], side: [] }, 1);
+    const names: Record<number, string> = { 1: 'Arclight Phoenix', 2: 'Opt', 3: 'Island' };
+    expect(labelMyDecks(db, archive, (id) => names[id] ?? null)).toBe(1);
+    expect(db.prepare('SELECT archetype_auto FROM decks').get()).toEqual({ archetype_auto: 'Izzet Phoenix' });
+  });
+});
