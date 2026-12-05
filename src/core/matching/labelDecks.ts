@@ -3,7 +3,8 @@ import { ARCHIVE_WINDOW_DAYS } from '../archive/sync';
 import type { ArchiveFormat } from '../archive/types';
 import type { CardQty } from '../log/types';
 import type { Db } from '../db/db';
-import { classifyDeck } from './opponent';
+import { canonicalCardName } from '../cards/arenaCardDb';
+import { analyzeOpponent, classifyDeck } from './opponent';
 
 /**
  * Labels each of my decks (latest version) with the best-matching archive archetype and stores
@@ -41,4 +42,47 @@ export function labelMyDecks(db: Db, archive: ArchiveStore, cardName: (grpId: nu
     if (res.archetype) labelled++;
   }
   return labelled;
+}
+
+/**
+ * Labels stored matches with the opponent's most likely archetype, using the cards they revealed
+ * (opp_cards_seen) and the archive. Only labels with probability >= minProb are kept.
+ * `onlyMissing` skips matches that already have a label (use false after a sync to refresh).
+ */
+export function labelOpponents(
+  db: Db,
+  archive: ArchiveStore,
+  opts: { onlyMissing?: boolean; matchId?: string; minProb?: number; now?: number; priorFactor?: (l: CandidateList) => number } = {},
+): number {
+  const now = opts.now ?? Date.now();
+  const since = new Date(now - ARCHIVE_WINDOW_DAYS * 86400_000).toISOString().slice(0, 10);
+  const cache = new Map<ArchiveFormat, CandidateList[]>();
+  const lists = (f: ArchiveFormat) => cache.get(f) ?? (cache.set(f, archive.candidates(f, since)), cache.get(f)!);
+  const conds = [`format IN ('standard', 'pioneer')`];
+  const params: string[] = [];
+  if (opts.onlyMissing ?? true) conds.push('opp_archetype IS NULL');
+  if (opts.matchId) (conds.push('match_id = ?'), params.push(opts.matchId));
+  const matches = db.prepare(`SELECT match_id, format FROM matches WHERE ${conds.join(' AND ')}`).all(...params) as {
+    match_id: string;
+    format: ArchiveFormat;
+  }[];
+  const seenQ = db.prepare('SELECT game_number, card_name FROM opp_cards_seen WHERE match_id = ? AND card_name IS NOT NULL');
+  const upd = db.prepare('UPDATE matches SET opp_archetype = ?, opp_archetype_prob = ? WHERE match_id = ?');
+  let n = 0;
+  for (const m of matches) {
+    const candidates = lists(m.format);
+    if (!candidates.length) continue;
+    const seen = seenQ.all(m.match_id) as { game_number: number; card_name: string }[];
+    const game1 = seen.filter((s) => s.game_number === 1).map((s) => canonicalCardName(s.card_name));
+    const later = seen.filter((s) => s.game_number > 1).map((s) => canonicalCardName(s.card_name));
+    const a = analyzeOpponent(candidates, { game1, later }, { gameNumber: 3, now, priorFactor: opts.priorFactor });
+    const top = a.archetypes[0];
+    if (a.priorOnly || !top || top.probability < (opts.minProb ?? 0.5)) {
+      upd.run(null, null, m.match_id);
+      continue;
+    }
+    upd.run(top.archetype, top.probability, m.match_id);
+    n++;
+  }
+  return n;
 }

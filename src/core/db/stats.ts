@@ -201,3 +201,55 @@ export function rankScore(p: Pick<RankPoint, 'class' | 'level' | 'step' | 'perce
   }
   return idx * 4 + (4 - Math.min(4, Math.max(1, p.level))) + (p.step ?? 0) / 6;
 }
+
+export interface MatchRow {
+  matchId: string;
+  eventId: string | null;
+  format: string;
+  startedAt: number | null;
+  outcome: string | null;
+  gamesWon: number;
+  gamesLost: number;
+  deckId: string | null;
+  deckName: string | null;
+  versionNo: number | null;
+  oppName: string | null;
+  oppArchetype: string | null;
+  oppArchetypeProb: number | null;
+  games: Array<{ gameNumber: number; outcome: string | null; onPlay: boolean | null; myMulligans: number; turns: number | null }>;
+}
+
+/** Most recent matches first, with per-game results. */
+export function listMatches(db: Db, f: StatsFilter & { limit?: number } = {}): MatchRow[] {
+  const w = where(f);
+  const rows = db
+    .prepare(
+      `SELECT m.*, dv.deck_id, dv.name AS deck_name, dv.version_no
+       FROM matches m LEFT JOIN deck_versions dv ON dv.id = m.deck_version_id
+       ${w.sql} ORDER BY m.started_at DESC LIMIT ?`,
+    )
+    .all(...w.params, f.limit ?? 200) as any[];
+  const games = db.prepare('SELECT * FROM games WHERE match_id = ? ORDER BY game_number');
+  return rows.map((r) => ({
+    matchId: r.match_id,
+    eventId: r.event_id,
+    format: r.format,
+    startedAt: r.started_at,
+    outcome: r.outcome,
+    gamesWon: r.games_won,
+    gamesLost: r.games_lost,
+    deckId: r.deck_id,
+    deckName: r.deck_name,
+    versionNo: r.version_no,
+    oppName: r.opp_name,
+    oppArchetype: r.opp_archetype,
+    oppArchetypeProb: r.opp_archetype_prob,
+    games: (games.all(r.match_id) as any[]).map((g) => ({
+      gameNumber: g.game_number,
+      outcome: g.outcome,
+      onPlay: g.on_play === null ? null : !!g.on_play,
+      myMulligans: g.my_mulligans,
+      turns: g.turns,
+    })),
+  }));
+}

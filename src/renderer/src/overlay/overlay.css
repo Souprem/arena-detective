@@ -1,0 +1,34 @@
+.ov {
+  height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--hud); color: var(--text);
+  border: 1px solid #2a2a2a; border-radius: 10px; box-shadow: var(--highlight);
+  font-size: 12px;
+}
+.ov-head {
+  height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px;
+  -webkit-app-region: drag; border-bottom: 1px solid #222;
+}
+.ov.collapsed .ov-head { border-bottom: 0; }
+.ov-head .label { flex: 1; display: flex; gap: 8px; }
+.ov-head .label b { font-weight: 500; color: var(--text-2); }
+.ov-head button { -webkit-app-region: no-drag; width: 20px; height: 20px; border-radius: 5px; color: var(--text-3); font: 12px var(--font-mono); }
+.ov-head button:hover { background: #222; color: var(--text); }
+.ov-body { flex: 1; overflow-y: auto; padding: 8px 10px 10px; display: grid; gap: 10px; align-content: start; }
+.ov-body::-webkit-scrollbar { width: 4px; }
+.ov-idle { color: var(--text-3); padding: 12px 2px; }
+
+.ov-row { display: flex; align-items: center; gap: 7px; height: 20px; white-space: nowrap; }
+.ov-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ov-row .v { font: 11px var(--font-mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ov-row .v.top { color: var(--accent); }
+.ov-row.out .n { color: var(--text-3); }
+.ov-sec { display: grid; gap: 1px; }
+.ov-sec > .label { margin-bottom: 3px; display: flex; justify-content: space-between; }
+.seg { height: 3px; border-radius: 2px; background: #2a2a2a; overflow: hidden; margin: 1px 0 3px; }
+.seg i { display: block; height: 100%; background: var(--accent); transition: width 300ms var(--ease); }
+.ov-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.land-line { display: flex; justify-content: space-between; font: 11px var(--font-mono); color: var(--text-2); padding: 6px 8px; border: 1px solid #262626; border-radius: 6px; }
+.land-line b { color: var(--text); font-weight: 500; }
+.seen { display: flex; flex-wrap: wrap; gap: 3px; }
+.seen span { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid #2a2a2a; color: var(--text-2); }
+.seen span i { font-style: normal; color: var(--text-3); font-family: var(--font-mono); font-size: 10px; margin-right: 4px; }

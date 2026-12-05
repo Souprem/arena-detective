@@ -145,4 +145,10 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE decks ADD COLUMN archetype_auto TEXT;
   ALTER TABLE decks ADD COLUMN archetype_score REAL;
   `,
+  /* 3: opponent archetype per match; cross-site dedupe key for scraped decks */ `
+  ALTER TABLE matches ADD COLUMN opp_archetype TEXT;
+  ALTER TABLE matches ADD COLUMN opp_archetype_prob REAL;
+  ALTER TABLE source_decks ADD COLUMN content_hash TEXT;
+  CREATE INDEX source_decks_dedupe ON source_decks(format, content_hash, event_date);
+  `,
 ];

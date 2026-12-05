@@ -13,7 +13,12 @@ export interface ArenaCard {
   rebalancedFrom: number | null;
   /** For a back face / secondary half (e.g. a disturbed or transformed card), the primary face. */
   frontFace: number | null;
+  /** Front face has the Land type. */
+  isLand: boolean;
 }
+
+/** `Enums` row for CardType Land in Arena's card DB. */
+const CARD_TYPE_LAND = '5';
 
 /** Known install locations of Arena's `Downloads/Raw` directory on macOS. */
 export function defaultArenaRawDirs(): string[] {
@@ -47,7 +52,7 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
                 (SELECT l.Loc FROM Localizations_enUS l WHERE l.LocId = c.TitleId ORDER BY l.Formatted LIMIT 1) AS name,
                 c.ExpansionCode AS setCode, c.IsToken AS isToken, c.IsRebalanced AS isRebalanced,
                 c.RebalancedCardGrpId AS rebalancedFrom,
-                c.IsPrimaryCard AS isPrimary, c.LinkedFaceGrpIds AS linkedFaces
+                c.IsPrimaryCard AS isPrimary, c.LinkedFaceGrpIds AS linkedFaces, c.Types AS types
          FROM Cards c`,
       )
       .all() as Array<{
@@ -59,6 +64,7 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
       rebalancedFrom: number | null;
       isPrimary: number;
       linkedFaces: string | null;
+      types: string | null;
     }>;
     const primary = new Set(rows.filter((r) => r.isPrimary).map((r) => r.grpId));
     const out = new Map<number, ArenaCard>();
@@ -72,6 +78,7 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
         isRebalanced: !!r.isRebalanced,
         rebalancedFrom: r.isRebalanced && r.rebalancedFrom ? r.rebalancedFrom : null,
         frontFace: r.isPrimary ? null : primaryLinkedFace(r.linkedFaces, primary),
+        isLand: String(r.types ?? '').split(',').includes(CARD_TYPE_LAND),
       });
     }
     return out;

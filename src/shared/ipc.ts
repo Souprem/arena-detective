@@ -1,5 +1,8 @@
 /** Typed contract between the main process and renderer windows. */
+import type { DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss } from '../core/db/stats';
 import type { OpponentAnalysis } from '../core/matching/opponent';
+
+export type { DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss };
 
 export interface LiveStatus {
   logPath: string;
@@ -15,7 +18,9 @@ export interface LibraryView {
   matchId: string;
   gameNumber: number;
   librarySize: number;
-  cards: Array<{ grpId: number; name: string; remaining: number; next: number; within: number[] }>;
+  cards: Array<{ grpId: number; name: string; remaining: number; next: number; within: number[]; inDeck: number; isLand: boolean }>;
+  /** Odds of drawing any land: next draw, and within 1..3 draws. */
+  land: { remaining: number; next: number; within: number[] };
   /** Non-zero when our count disagrees with the game's; the UI may show a warning. */
   discrepancy: number;
 }
@@ -37,22 +42,79 @@ export interface SyncStatusView {
   progress: { site: string; format: string; phase: string; done: number; total: number } | null;
 }
 
+export type FormatFilter = 'all' | 'standard' | 'pioneer';
+
+export interface OverviewData {
+  matches: WinLoss;
+  games: WinLoss;
+  play: WinLoss;
+  draw: WinLoss;
+  mulligans: MulliganStats;
+  rank: (RankPoint & { score: number }) | null;
+  /** Rank score change since the first snapshot of the local day. */
+  rankDeltaToday: number;
+  decks: DeckStats[];
+  rankHistory: Array<RankPoint & { score: number }>;
+}
+
+export interface DeckListView {
+  versionId: number;
+  main: Array<{ name: string; qty: number }>;
+  side: Array<{ name: string; qty: number }>;
+}
+
+export interface ArchiveView {
+  formats: Array<{ format: string; decks: number; meta: Array<{ archetype: string; decks: number; share: number }> }>;
+}
+
+export type OverlayMode = 'auto' | 'shown' | 'hidden';
+export type OverlayKind = 'library' | 'opponent';
+
 export interface RendererApi {
+  // status
   getStatus(): Promise<LiveStatus>;
   onStatus(cb: (s: LiveStatus) => void): () => void;
-  onLibrary(cb: (v: LibraryView | null) => void): () => void;
-  onOpponent(cb: (v: OpponentView | null) => void): () => void;
+  /** Fires when stored stats changed (match saved, rank, sync finished). */
+  onDataChanged(cb: () => void): () => void;
+  // dashboard
+  getOverview(format: FormatFilter): Promise<OverviewData>;
+  getMatches(format: FormatFilter): Promise<MatchRow[]>;
+  getDeckList(versionId: number): Promise<DeckListView>;
+  setArchetypeOverride(deckId: string, archetype: string | null): Promise<void>;
+  getArchive(): Promise<ArchiveView>;
+  // sync
   getSyncStatus(): Promise<SyncStatusView>;
   syncNow(): Promise<void>;
   onSyncStatus(cb: (s: SyncStatusView) => void): () => void;
+  // overlays
+  getLibrary(): Promise<LibraryView | null>;
+  getOpponent(): Promise<OpponentView | null>;
+  onLibrary(cb: (v: LibraryView | null) => void): () => void;
+  onOpponent(cb: (v: OpponentView | null) => void): () => void;
+  getOverlayMode(): Promise<OverlayMode>;
+  setOverlayMode(mode: OverlayMode): Promise<void>;
+  onOverlayMode(cb: (m: OverlayMode) => void): () => void;
+  setOverlayCollapsed(kind: OverlayKind, collapsed: boolean): Promise<void>;
 }
 
 export const IPC = {
   getStatus: 'status:get',
   status: 'status:push',
-  library: 'library:push',
-  opponent: 'opponent:push',
+  dataChanged: 'data:changed',
+  getOverview: 'stats:overview',
+  getMatches: 'stats:matches',
+  getDeckList: 'stats:decklist',
+  setArchetypeOverride: 'deck:archetype',
+  getArchive: 'archive:get',
   getSyncStatus: 'sync:get',
   syncNow: 'sync:now',
   syncStatus: 'sync:push',
+  getLibrary: 'library:get',
+  getOpponent: 'opponent:get',
+  library: 'library:push',
+  opponent: 'opponent:push',
+  getOverlayMode: 'overlay:mode:get',
+  setOverlayMode: 'overlay:mode:set',
+  overlayMode: 'overlay:mode:push',
+  setOverlayCollapsed: 'overlay:collapse',
 } as const;

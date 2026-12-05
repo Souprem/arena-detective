@@ -61,12 +61,16 @@ export class Store {
       const versionId = m.deck ? this.upsertDeckVersion(m.deck, m.startedAt) : null;
       const won = m.games.filter((g) => g.outcome === 'win').length;
       const lost = m.games.filter((g) => g.outcome === 'loss').length;
+      // Re-saves (log replays) must not drop the archetype computed when the match ended.
+      const prev = this.db.prepare('SELECT opp_archetype, opp_archetype_prob FROM matches WHERE match_id = ?').get(m.matchId) as
+        | { opp_archetype: string | null; opp_archetype_prob: number | null }
+        | undefined;
       this.db.prepare('DELETE FROM matches WHERE match_id = ?').run(m.matchId);
       this.db
         .prepare(
           `INSERT INTO matches (match_id, event_id, format, deck_version_id, opp_user_id, opp_name, opp_platform,
-                                outcome, games_won, games_lost, started_at, ended_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                outcome, games_won, games_lost, started_at, ended_at, opp_archetype, opp_archetype_prob)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           m.matchId,
@@ -81,6 +85,8 @@ export class Store {
           lost,
           m.startedAt,
           m.endedAt,
+          prev?.opp_archetype ?? null,
+          prev?.opp_archetype_prob ?? null,
         );
       const insGame = this.db.prepare(
         `INSERT INTO games (match_id, game_number, on_play, my_mulligans, opp_mulligans, outcome, reason, turns,
@@ -157,6 +163,10 @@ export class Store {
     this.db
       .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
       .run(key, value);
+  }
+
+  setMatchOpponentArchetype(matchId: string, archetype: string | null, probability: number | null): void {
+    this.db.prepare('UPDATE matches SET opp_archetype = ?, opp_archetype_prob = ? WHERE match_id = ?').run(archetype, probability, matchId);
   }
 
   setArchetypeOverride(deckId: string, archetype: string | null): void {

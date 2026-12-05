@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { canonicalCardName } from '../cards/arenaCardDb';
 import { tx, type Db } from '../db/db';
 import { archetypeKey, displayName } from './archetypes';
@@ -71,32 +72,41 @@ export class ArchiveStore {
   saveDeck(d: RawDeck, fetchedAt = Date.now()): number {
     return tx(this.db, () => {
       this.db.prepare('DELETE FROM source_decks WHERE url = ?').run(d.url);
+      const main = mergeCards(d.main);
+      const side = mergeCards(d.side);
       const r = this.db
         .prepare(
-          `INSERT INTO source_decks (site, url, format, archetype_raw, archetype_id, event_name, event_date, finish, player, fetched_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO source_decks (site, url, format, archetype_raw, archetype_id, event_name, event_date, finish, player, fetched_at, content_hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(d.site, d.url, d.format, d.archetypeRaw, this.archetypeId(d.format, d.archetypeRaw), d.eventName, d.eventDate, d.finish, d.player, fetchedAt);
+        .run(
+          d.site, d.url, d.format, d.archetypeRaw, this.archetypeId(d.format, d.archetypeRaw), d.eventName, d.eventDate,
+          d.finish, d.player, fetchedAt, dedupeKey(main, side, d.player),
+        );
       const id = Number(r.lastInsertRowid);
       const ins = this.db.prepare(
         `INSERT INTO source_deck_cards (source_deck_id, card_name, qty, board) VALUES (?, ?, ?, ?)
          ON CONFLICT (source_deck_id, board, card_name) DO UPDATE SET qty = qty + excluded.qty`,
       );
-      for (const [board, cards] of [['main', d.main], ['side', d.side]] as const) {
-        for (const c of mergeCards(cards)) ins.run(id, c.name, c.qty, board);
+      for (const [board, cards] of [['main', main], ['side', side]] as const) {
+        for (const c of cards) ins.run(id, c.name, c.qty, board);
       }
       return id;
     });
   }
 
-  /** Lists for `format` with event_date >= since (YYYY-MM-DD), newest first. */
+  /**
+   * Lists for `format` with event_date >= since (YYYY-MM-DD), newest first. The same MTGO list
+   * is mirrored by several sites; copies (same 75, same player, same day) are returned once.
+   */
   candidates(format: ArchiveFormat, since: string): CandidateList[] {
     const decks = this.db
       .prepare(
         `SELECT s.id, s.site, s.url, s.event_name, s.event_date, s.finish, s.archetype_raw,
                 a.canonical_name AS archetype
          FROM source_decks s LEFT JOIN archetypes a ON a.id = s.archetype_id
-         WHERE s.format = ? AND s.event_date >= ?
+         WHERE s.id IN (SELECT MIN(id) FROM source_decks WHERE format = ? AND event_date >= ?
+                        GROUP BY COALESCE(content_hash, url), event_date)
          ORDER BY s.event_date DESC, s.id`,
       )
       .all(format, since) as any[];
@@ -154,6 +164,21 @@ export class ArchiveStore {
       )
       .all() as any[];
   }
+}
+
+/** Same 75 + same player = the same list mirrored by another site. */
+function dedupeKey(main: DeckCard[], side: DeckCard[], player: string | null): string {
+  const sig = (cs: DeckCard[]) => cs.map((c) => `${c.qty} ${c.name.toLowerCase()}`).sort().join('|');
+  return createHash('sha1').update(`${sig(main)}#${sig(side)}#${(player ?? '').trim().toLowerCase()}`).digest('hex');
+}
+
+/** Archetype share of the (deduped) archive for a format, for the Archive page. */
+export function metaShare(lists: CandidateList[]): Array<{ archetype: string; decks: number; share: number }> {
+  const n = new Map<string, number>();
+  for (const l of lists) n.set(l.archetype, (n.get(l.archetype) ?? 0) + 1);
+  return [...n]
+    .map(([archetype, decks]) => ({ archetype, decks, share: decks / Math.max(1, lists.length) }))
+    .sort((a, b) => b.decks - a.decks);
 }
 
 /** Canonicalizes names and merges duplicates (e.g. "A // B" and "A" listed separately). */

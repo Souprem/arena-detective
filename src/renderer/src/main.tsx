@@ -1,6 +1,10 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { LiveStatus, RendererApi } from '../../shared/ipc';
+import type { RendererApi } from '../../shared/ipc';
+import { App } from './app/App';
+import { LibraryOverlay } from './overlay/LibraryOverlay';
+import { OpponentOverlay } from './overlay/OpponentOverlay';
+import './styles.css';
 
 declare global {
   interface Window {
@@ -8,23 +12,11 @@ declare global {
   }
 }
 
-/** Placeholder until the real UI (M3+) is designed: shows pipeline status only. */
-function App() {
-  const [status, setStatus] = useState<LiveStatus | null>(null);
-  useEffect(() => {
-    window.api.getStatus().then(setStatus);
-    return window.api.onStatus(setStatus);
-  }, []);
-  return (
-    <main style={{ fontFamily: 'system-ui', padding: 24 }}>
-      <h1>Arena Detective</h1>
-      <pre>{status ? JSON.stringify(status, null, 2) : 'Loading…'}</pre>
-    </main>
-  );
-}
+// One bundle, three windows: ?view=app | library | opponent
+const view = new URLSearchParams(location.search).get('view') ?? 'app';
+if (view !== 'app') document.body.classList.add('overlay');
+document.title = view === 'app' ? 'Arena Detective' : view === 'library' ? 'Library' : 'Opponent';
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+  <StrictMode>{view === 'library' ? <LibraryOverlay /> : view === 'opponent' ? <OpponentOverlay /> : <App />}</StrictMode>,
 );

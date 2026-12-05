@@ -4,7 +4,7 @@ import type { ArchiveFormat } from '../core/archive/types';
 import { canonicalCardName, type ArenaCard } from '../core/cards/arenaCardDb';
 import { formatForEvent } from '../core/formats';
 import { arenaAvailabilityPrior } from '../core/matching/arenaPrior';
-import { libraryOdds } from '../core/matching/library';
+import { atLeastOne, libraryOdds } from '../core/matching/library';
 import { analyzeOpponent } from '../core/matching/opponent';
 import type { MatchRecord, MatchTracker, TrackerEvent } from '../core/match/tracker';
 import type { LibraryView, OpponentView } from '../shared/ipc';
@@ -76,7 +76,31 @@ export class LiveAnalysis {
       gameNumber: g.gameNumber,
       librarySize: lib.size,
       discrepancy: lib.discrepancy,
-      cards: libraryOdds(lib.remaining, lib.size).map((o) => ({ ...o, name: this.name(o.grpId) })),
+      ...this.libraryCards(lib.remaining, g.deck, lib.size),
+    };
+  }
+
+  /** Odds per card name (several printings/grpIds of one card are merged). */
+  private libraryCards(remaining: Map<number, number>, deck: Map<number, number>, size: number): Pick<LibraryView, 'cards' | 'land'> {
+    const byName = new Map<string, { grpId: number; remaining: number; inDeck: number }>();
+    for (const [grpId, inDeck] of deck) {
+      const name = this.name(grpId);
+      const e = byName.get(name) ?? { grpId, remaining: 0, inDeck: 0 };
+      e.inDeck += inDeck;
+      e.remaining += remaining.get(grpId) ?? 0;
+      byName.set(name, e);
+    }
+    const merged = new Map<number, number>();
+    const meta = new Map<number, { name: string; inDeck: number }>();
+    for (const [name, e] of byName) {
+      merged.set(e.grpId, e.remaining);
+      meta.set(e.grpId, { name, inDeck: e.inDeck });
+    }
+    const cards = libraryOdds(merged, size).map((o) => ({ ...o, ...meta.get(o.grpId)!, isLand: !!this.cards.get(o.grpId)?.isLand }));
+    const lands = cards.filter((c) => c.isLand).reduce((a, c) => a + c.remaining, 0);
+    return {
+      cards,
+      land: { remaining: lands, next: size ? lands / size : 0, within: [1, 2, 3].map((n) => atLeastOne(size, lands, n)) },
     };
   }
 

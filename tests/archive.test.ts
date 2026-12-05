@@ -129,3 +129,37 @@ describe('labelMyDecks', () => {
     expect(db.prepare('SELECT archetype_auto FROM decks').get()).toEqual({ archetype_auto: 'Izzet Phoenix' });
   });
 });
+
+describe('cross-site dedupe', () => {
+  it('returns a list mirrored on two sites once, but keeps different players', () => {
+    const s = new ArchiveStore(openDb(':memory:'));
+    s.saveDeck(raw('g1', 'Rakdos Midrange', '2026-12-01', [['Thoughtseize', 4]]));
+    s.saveDeck({ ...raw('t1', 'BR Midrange', '2026-12-01', [['thoughtseize', 4]]), site: 'mtgtop8' });
+    s.saveDeck({ ...raw('t2', 'Rakdos Midrange', '2026-12-01', [['Thoughtseize', 4]]), site: 'mtgtop8', player: 'someone else' });
+    expect(s.candidates('pioneer', '2026-11-01').map((l) => l.url)).toEqual(['g1', 't2']);
+  });
+});
+
+describe('labelOpponents', () => {
+  it('labels stored matches from revealed cards', async () => {
+    const { Store } = await import('../src/core/db/store');
+    const { labelOpponents } = await import('../src/core/matching/labelDecks');
+    const { fixtureLines, runTracker, testFrontFace } = await import('./helpers');
+    const db = openDb(':memory:');
+    const store = new Store(db);
+    const m = runTracker(fixtureLines('bo3-explorer-win.log.gz'), { frontFace: testFrontFace }).events.find((e) => e.kind === 'matchEnded')!.match;
+    const names: Record<number, string> = {};
+    for (const g of m.games) for (const id of g.oppSeen.keys()) names[id] = `Card${id}`;
+    store.saveMatch(m, { cardName: (id) => names[id] });
+    const archive = new ArchiveStore(db);
+    const today = new Date().toISOString().slice(0, 10);
+    const ids = Object.keys(names).map(Number);
+    archive.saveDeck(raw('bg', 'Golgari Explorer', today, ids.slice(0, 12).map((id) => [`Card${id}`, 4] as [string, number])));
+    archive.saveDeck(raw('ur', 'Izzet Phoenix', today, [['Arclight Phoenix', 4]]));
+    expect(labelOpponents(db, archive)).toBe(1);
+    expect(db.prepare('SELECT opp_archetype FROM matches').get()).toEqual({ opp_archetype: 'Golgari Explorer' });
+    // Re-saving the match (log replay) keeps the label.
+    store.saveMatch(m, { cardName: (id) => names[id] });
+    expect(db.prepare('SELECT opp_archetype FROM matches').get()).toEqual({ opp_archetype: 'Golgari Explorer' });
+  });
+});

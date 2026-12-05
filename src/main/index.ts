@@ -1,59 +1,177 @@
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
+import { ArchiveStore } from '../core/archive/archiveStore';
+import { canonicalCardName } from '../core/cards/arenaCardDb';
 import { openDb } from '../core/db/db';
 import { Store } from '../core/db/store';
-import { IPC } from '../shared/ipc';
+import { labelMyDecks, labelOpponents } from '../core/matching/labelDecks';
+import { arenaAvailabilityPrior } from '../core/matching/arenaPrior';
+import { IPC, type FormatFilter, type OverlayKind, type OverlayMode } from '../shared/ipc';
+import { archiveView, deckList, matches, overview } from './dashboard';
+import { LiveAnalysis } from './live';
+import { OverlayManager } from './overlays';
 import { Pipeline } from './pipeline';
+import { SyncManager } from './syncManager';
 
-let mainWindow: BrowserWindow | null = null;
+const preload = join(import.meta.dirname, '../preload/index.mjs');
 const dbPath = process.env.ARENA_DETECTIVE_DB ?? join(app.getPath('userData'), 'arena-detective.db');
-const store = new Store(openDb(dbPath));
+const db = openDb(dbPath);
+const store = new Store(db);
+const archive = new ArchiveStore(db);
 const pipeline = new Pipeline(store);
+let mainWindow: BrowserWindow | null = null;
+
+function load(win: BrowserWindow, view: string) {
+  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(`${process.env.ELECTRON_RENDERER_URL}?view=${view}`);
+  else win.loadFile(join(import.meta.dirname, '../renderer/index.html'), { query: { view } });
+}
+
+function sendApp(channel: string, payload?: unknown) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
 
 function createMainWindow() {
   mainWindow = new BrowserWindow({
-    width: 1100,
-    height: 760,
+    width: 1180,
+    height: 780,
+    minWidth: 900,
+    minHeight: 600,
     title: 'Arena Detective',
-    webPreferences: {
-      preload: join(import.meta.dirname, '../preload/index.mjs'),
-      contextIsolation: true,
-      sandbox: false,
-    },
+    backgroundColor: '#0a0a0a',
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 14, y: 14 },
+    webPreferences: { preload, contextIsolation: true, sandbox: false },
   });
-  if (process.env.ELECTRON_RENDERER_URL) mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
-  else mainWindow.loadFile(join(import.meta.dirname, '../renderer/index.html'));
+  load(mainWindow, 'app');
   mainWindow.on('closed', () => (mainWindow = null));
 }
 
+const arenaNames = () => new Set([...pipeline.cards.values()].filter((c) => !c.isToken).map((c) => canonicalCardName(c.name)));
+
+/** Re-derive archetype labels (my decks + opponents) from the archive. */
+function relabel(all: boolean) {
+  try {
+    const name = (id: number) => {
+      const c = pipeline.cards.get(id);
+      return c ? canonicalCardName(c.name) : null;
+    };
+    labelMyDecks(db, archive, name);
+    labelOpponents(db, archive, { onlyMissing: !all, priorFactor: arenaAvailabilityPrior(arenaNames()) });
+  } catch (e) {
+    console.error('[labels]', e);
+  }
+}
+
 app.whenReady().then(async () => {
+  const overlays = new OverlayManager(store, load, preload, (m) => {
+    sendApp(IPC.overlayMode, m);
+    overlays.broadcast(IPC.overlayMode, m);
+  });
+  const live = new LiveAnalysis(pipeline.matchTracker, pipeline.cards, archive, {
+    library: (v) => overlays.broadcast(IPC.library, v),
+    opponent: (v) => overlays.broadcast(IPC.opponent, v),
+  });
+  const sync = new SyncManager(dbPath, archive, {
+    onStatus: (s) => sendApp(IPC.syncStatus, s),
+    onDone: () => {
+      live.invalidateArchive();
+      relabel(true);
+      sendApp(IPC.dataChanged);
+    },
+  });
+
   ipcMain.handle(IPC.getStatus, () => pipeline.status());
+  ipcMain.handle(IPC.getOverview, (_e, f: FormatFilter) => overview(db, f));
+  ipcMain.handle(IPC.getMatches, (_e, f: FormatFilter) => matches(db, f));
+  ipcMain.handle(IPC.getDeckList, (_e, id: number) => deckList(db, pipeline.cards, id));
+  ipcMain.handle(IPC.setArchetypeOverride, (_e, deckId: string, a: string | null) => {
+    store.setArchetypeOverride(deckId, a?.trim() || null);
+    sendApp(IPC.dataChanged);
+  });
+  ipcMain.handle(IPC.getArchive, () => archiveView(archive));
+  ipcMain.handle(IPC.getSyncStatus, () => sync.status());
+  ipcMain.handle(IPC.syncNow, () => sync.syncNow());
+  ipcMain.handle(IPC.getLibrary, () => live.libraryView());
+  ipcMain.handle(IPC.getOpponent, () => live.opponentView());
+  ipcMain.handle(IPC.getOverlayMode, () => overlays.getMode());
+  ipcMain.handle(IPC.setOverlayMode, (_e, m: OverlayMode) => overlays.setMode(m));
+  ipcMain.handle(IPC.setOverlayCollapsed, (_e, k: OverlayKind, c: boolean) => overlays.setCollapsed(k, c));
+
+  createMainWindow();
+  // Backfill the logs before wiring live views, so history doesn't pop the overlays.
+  await pipeline.start();
+  relabel(false);
+  overlays.create();
+
   pipeline.onEvent((e) => {
-    if (e.kind === 'matchStarted' || e.kind === 'gameStarted' || e.kind === 'gameEnded' || e.kind === 'matchEnded') {
-      mainWindow?.webContents.send(IPC.status, pipeline.status());
+    live.handle(e);
+    switch (e.kind) {
+      case 'matchStarted':
+        overlays.matchStarted();
+        sendApp(IPC.status, pipeline.status());
+        break;
+      case 'gameStarted':
+      case 'gameEnded':
+        sendApp(IPC.status, pipeline.status());
+        break;
+      case 'matchEnded':
+        overlays.matchEnded();
+        // Pipeline has already saved the match; label it from what the opponent revealed.
+        labelOpponents(db, archive, { matchId: e.match.matchId, onlyMissing: false, priorFactor: arenaAvailabilityPrior(arenaNames()) });
+        sendApp(IPC.status, pipeline.status());
+        sendApp(IPC.dataChanged);
+        break;
+      case 'rank':
+      case 'deckUpsert':
+        sendApp(IPC.dataChanged);
+        break;
     }
   });
-  createMainWindow();
-  await pipeline.start();
+  const inMatch = pipeline.status().inMatch !== null;
+  overlays.setInMatch(inMatch);
+  sendApp(IPC.status, pipeline.status());
+  sendApp(IPC.dataChanged);
+
+  const shotDir = process.env.ARENA_DETECTIVE_SCREENSHOT;
+  if (shotDir) {
+    // Dev aid: render the app (optionally on a given page) and both overlays to PNGs, then quit.
+    overlays.setMode('shown');
+    if (process.env.ARENA_DETECTIVE_PAGE) {
+      await mainWindow?.webContents.executeJavaScript(
+        `[...document.querySelectorAll('nav button')].find(b => b.textContent === ${JSON.stringify(process.env.ARENA_DETECTIVE_PAGE)})?.click()`,
+      );
+    }
+    await new Promise((r) => setTimeout(r, 2500));
+    const shots: Array<[string, BrowserWindow | null]> = [['app', mainWindow], ...overlays.windows()];
+    for (const [name, win] of shots) {
+      if (!win) continue;
+      const img = await win.webContents.capturePage();
+      writeFileSync(join(shotDir, `${name}${process.env.ARENA_DETECTIVE_PAGE ? '-' + process.env.ARENA_DETECTIVE_PAGE : ''}.png`), img.toPNG());
+    }
+    app.quit();
+    return;
+  }
   if (process.env.ARENA_DETECTIVE_SMOKE) {
-    // Headless-ish smoke check used during development: print status and exit.
     console.log('SMOKE', JSON.stringify(pipeline.status()));
-    const { n } = store.db.prepare('SELECT COUNT(*) AS n FROM matches').get() as { n: number };
-    console.log('SMOKE db', dbPath, 'matches stored:', n);
-    const title = await mainWindow?.webContents.executeJavaScript('document.querySelector("h1")?.textContent');
+    console.log('SMOKE overview', JSON.stringify(overview(db, 'all')).slice(0, 300));
+    const title = await mainWindow?.webContents.executeJavaScript('document.title');
     console.log('SMOKE renderer', title);
     app.quit();
     return;
   }
-  mainWindow?.webContents.send(IPC.status, pipeline.status());
+  sync.startSchedule();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    if (!mainWindow) createMainWindow();
+  });
+  app.on('before-quit', () => {
+    pipeline.stop();
+    sync.stop();
+    overlays.destroy();
   });
 });
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
-
-app.on('before-quit', () => pipeline.stop());

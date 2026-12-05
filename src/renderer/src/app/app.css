@@ -1,0 +1,73 @@
+.shell { display: flex; height: 100%; }
+
+.sidebar {
+  width: 216px; flex: none; display: flex; flex-direction: column;
+  padding: 44px 12px 14px; border-right: 1px solid var(--border);
+  -webkit-app-region: drag;
+}
+.sidebar button, .sidebar .segmented { -webkit-app-region: no-drag; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 500; letter-spacing: -0.01em; padding: 0 8px 18px; }
+.brand-mark { width: 14px; height: 14px; border-radius: 4px; background: var(--accent); box-shadow: inset 0 0 0 3px #0a0a0a, 0 0 0 1px var(--accent); }
+.sidebar nav { display: grid; gap: 2px; }
+.sidebar nav button {
+  text-align: left; height: 30px; padding: 0 10px; border-radius: var(--radius-md);
+  color: var(--text-2); border: 1px solid transparent;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.sidebar nav button:hover { color: var(--text); background: var(--surface); }
+.sidebar nav button.on { color: var(--text); background: var(--surface); border-color: var(--border); box-shadow: var(--highlight); }
+.side-foot { margin-top: auto; display: grid; gap: 14px; }
+.side-block { display: grid; gap: 6px; padding: 0 8px; }
+.side-block .segmented { justify-self: start; }
+.hint { font-size: 11px; }
+.small { font-size: 11px; }
+.live { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.dot.on { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); animation: pulse 2s var(--ease) infinite; }
+.dot.off { background: var(--loss); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px transparent; } }
+
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+  padding: 28px 28px 16px; -webkit-app-region: drag;
+}
+.topbar .segmented, .topbar button { -webkit-app-region: no-drag; }
+.topbar h1 { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; margin-top: 4px; }
+.content { flex: 1; overflow: auto; padding: 0 28px 28px; display: grid; gap: 14px; align-content: start; }
+
+/* KPI row: one card split by hairlines */
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); }
+.kpi { padding: 14px 16px; display: grid; gap: 4px; }
+.kpi + .kpi { border-left: 1px solid var(--border); }
+.kpi .value { font: 500 28px/1.1 var(--font-mono); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.kpi .value small { font-size: 14px; color: var(--text-3); margin-left: 2px; }
+.kpi .sub { display: flex; justify-content: space-between; font: 11px var(--font-mono); color: var(--text-3); }
+
+.panel { padding: 14px 16px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.panel-head .link { color: var(--text-3); font: 11px var(--font-mono); }
+.panel-head .link:hover { color: var(--text); }
+.row2 { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+
+.empty { padding: 28px; text-align: center; color: var(--text-3); }
+.empty b { display: block; color: var(--text-2); font-weight: 500; margin-bottom: 4px; }
+
+/* mulligan bars */
+.mull { display: grid; grid-template-columns: 54px 1fr 64px; gap: 8px 10px; align-items: center; font: 11px var(--font-mono); }
+.mull .bar { height: 8px; border-radius: 2px; background: var(--data-empty); overflow: hidden; }
+.mull .bar i { display: block; height: 100%; background: var(--text-2); }
+.mull .bar i.hot { background: var(--accent); }
+
+/* segmented share bars made of ticks */
+.share { display: flex; gap: 2px; }
+.share i { width: 3px; height: 10px; border-radius: 1px; background: var(--data-empty); }
+.share i.on { background: var(--text-2); }
+.share.top i.on { background: var(--accent); }
+
+.deck-detail { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 4px 10px 14px; }
+.decklist { columns: 2; column-gap: 18px; font-size: 12px; }
+.decklist div { break-inside: avoid; padding: 1px 0; }
+.decklist .q { display: inline-block; width: 18px; color: var(--text-3); font-family: var(--font-mono); }
+.inline-input { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); height: 26px; padding: 0 8px; width: 200px; }
+.inline-input:focus { outline: none; border-color: var(--accent); }

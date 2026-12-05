@@ -7,14 +7,28 @@ function subscribe<T>(channel: string, cb: (v: T) => void): () => void {
   return () => ipcRenderer.off(channel, h);
 }
 
+const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args);
+
 const api: RendererApi = {
-  getStatus: () => ipcRenderer.invoke(IPC.getStatus),
+  getStatus: () => invoke(IPC.getStatus),
   onStatus: (cb) => subscribe(IPC.status, cb),
+  onDataChanged: (cb) => subscribe(IPC.dataChanged, cb),
+  getOverview: (f) => invoke(IPC.getOverview, f),
+  getMatches: (f) => invoke(IPC.getMatches, f),
+  getDeckList: (id) => invoke(IPC.getDeckList, id),
+  setArchetypeOverride: (deckId, a) => invoke(IPC.setArchetypeOverride, deckId, a),
+  getArchive: () => invoke(IPC.getArchive),
+  getSyncStatus: () => invoke(IPC.getSyncStatus),
+  syncNow: () => invoke(IPC.syncNow),
+  onSyncStatus: (cb) => subscribe(IPC.syncStatus, cb),
+  getLibrary: () => invoke(IPC.getLibrary),
+  getOpponent: () => invoke(IPC.getOpponent),
   onLibrary: (cb) => subscribe(IPC.library, cb),
   onOpponent: (cb) => subscribe(IPC.opponent, cb),
-  getSyncStatus: () => ipcRenderer.invoke(IPC.getSyncStatus),
-  syncNow: () => ipcRenderer.invoke(IPC.syncNow),
-  onSyncStatus: (cb) => subscribe(IPC.syncStatus, cb),
+  getOverlayMode: () => invoke(IPC.getOverlayMode),
+  setOverlayMode: (m) => invoke(IPC.setOverlayMode, m),
+  onOverlayMode: (cb) => subscribe(IPC.overlayMode, cb),
+  setOverlayCollapsed: (k, c) => invoke(IPC.setOverlayCollapsed, k, c),
 };
 
 contextBridge.exposeInMainWorld('api', api);

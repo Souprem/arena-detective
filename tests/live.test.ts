@@ -18,7 +18,7 @@ const subset = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures/cards
 const cards = new Map<number, ArenaCard>(
   Object.entries(subset).map(([id, c]) => [
     Number(id),
-    { grpId: Number(id), name: c.name, set: '', isToken: false, isRebalanced: false, rebalancedFrom: null, frontFace: c.frontFace },
+    { grpId: Number(id), name: c.name, set: '', isToken: false, isRebalanced: false, rebalancedFrom: null, frontFace: c.frontFace, isLand: /^(Plains|Island|Swamp|Mountain|Forest)$|Shrine|Pathway|Courtyard|Caves|Outpost|City|Mire/.test(c.name) },
   ]),
 );
 
@@ -77,5 +77,7 @@ describe('LiveAnalysis over a replayed match', () => {
     const first = libs.find((l) => l.gameNumber === 1)!;
     expect(first.cards.reduce((a, c) => a + c.remaining, 0)).toBe(first.librarySize);
     expect(first.cards.every((c) => !c.name.startsWith('#'))).toBe(true);
+    expect(first.land.next).toBeGreaterThan(0.3);
+    expect(first.land.next).toBeLessThan(0.5);
   });
 });
