@@ -13,7 +13,8 @@ Findings from the local logs, which drive the design below.
 | Which event / format | `==> EventJoin`, `EventSetDeckV3` (`EventName`), and `eventId` in `matchGameRoomStateChangedEvent.reservedPlayers` | Bo3 ranked: `Traditional_Ladder` (Standard), `Traditional_Explorer_Ladder` (Explorer). Bo3 unranked: `Constructed_BestOf3`. |
 | Bo3 filter | `gameInfo.matchWinCondition == "MatchWinCondition_Best2of3"` | Also present on every game state. |
 | My deck + version | `==> DeckUpsertDeckV3`, `==> EventSetDeckV3`: `DeckId`, `Name`, `Attributes.Version`, `MainDeck`/`Sideboard` as `{cardId, quantity}` | **Don't trust the deck's `Format` attribute**: a deck played in Explorer was tagged `Historic`. Format comes from the event. |
-| Post-sideboard deck (G2/G3) | `GREMessageType_SubmitDeckReq.submitDeckReq.deck.deckCards` | Flat grpId list. |
+| Deck for game 1 | `GREMessageType_ConnectResp.connectResp.deckMessage.deckCards/sideboardCards` | Flat grpId list. |
+| Post-sideboard deck (G2/G3) | Client message `ClientMessageType_SubmitDeckResp.submitDeckResp.deck` (pretty-printed, multi-line JSON) | The server's `SubmitDeckReq` only echoes the previous deck. |
 | My seat | `ConnectResp.systemSeatIds`, and `reservedPlayers[].userId/systemSeatId/teamId` | Opponent name and platform are also there. |
 | Play/draw | `turnInfo.activePlayer` when `turnNumber == 1` | Per game. |
 | Mulligans | `gameStateMessage.players[].mulliganCount` | |
@@ -29,6 +30,12 @@ Format details:
 - Log entries are a header line (`[UnityCrossThreadLogger]==> Foo {json}` or `<== Foo(id)`) and
   then a JSON body, which may sit on the same line or the next. GRE messages are single-line JSON.
   Unity stack-trace noise is interleaved and has to be skipped.
+- Header timestamps are mixed. Bare headers (`[UnityCrossThreadLogger]12/5/2026 12:54:20 AM`) are
+  **UTC**. Headers followed by `: Match to …` are **local time** and are ignored. Message
+  `timestamp` fields are either epoch ms or **.NET ticks**.
+- **Card faces:** a transformed or disturbed card reports its *back face* grpId (e.g. Lunarch
+  Veteran → Luminous Phantom). Map these to the primary face with `IsPrimaryCard` +
+  `LinkedFaceGrpIds` from the Arena card DB, or library counts drift.
 - `Player.log` is truncated when Arena starts and the old one moves to `Player-prev.log`. The
   tailer must detect truncation and inode changes.
 - **Card names, offline:** Arena ships a SQLite card DB at
@@ -46,8 +53,9 @@ Format details:
    `Traditional_Explorer_Ladder`. Opponent matching uses scraped MTGO/paper Pioneer lists. Lists
    that rely on cards not on Arena get down-weighted, but not dropped (Arena players play close
    approximations).
-2. **Stack:** Electron + TypeScript + React (via `electron-vite`), `better-sqlite3`, Vitest, and
-   Recharts for charts. No ORM; plain SQL migrations.
+2. **Stack:** Electron + TypeScript + React (via `electron-vite`), **`node:sqlite`** (built into
+   Electron 45 / Node 24; no native module to rebuild or sign), Vitest, and Recharts for charts.
+   No ORM; plain SQL migrations.
 3. **Deck version identity** = Arena `DeckId` + hash of the sorted main/sideboard. A new version is
    created whenever the hash changes, regardless of Arena's own `Version` counter (which we also
    store).
@@ -59,7 +67,7 @@ Format details:
 ```
 ┌──────────────── Electron main process ────────────────┐
 │ LogTailer ─▶ LogParser ─▶ MatchStateMachine ─▶ DB     │
-│                               │      (better-sqlite3) │
+│                               │      (node:sqlite)    │
 │                               ▼                       │
 │                     LiveState (IPC push) ──────────┐  │
 │ CardDb (Arena SQLite + Scryfall)                    │  │
@@ -155,9 +163,9 @@ One module per site behind `interface Scraper { listRecent(format, since): DeckR
 
 | # | Milestone | Done when |
 |---|---|---|
-| **M0** | Scaffold: electron-vite + React + TS, better-sqlite3 (electron-rebuild), Vitest, ESLint/Prettier, DB migrations, typed IPC skeleton | `npm run dev` opens a window; `npm test` passes |
-| **M1** | Log ingestion: tailer, parser, state machine; **replay CLI** (`npm run replay -- <log> [--speed 10x]`) feeding the same pipeline; fixture sanitizer script | Replaying the local logs yields correct matches/games (3 Bo3 matches in current log: verify results, play/draw, mulligans against what you remember) |
-| **M2** | Card DB: Arena SQLite reader + Scryfall bulk download (weekly) | Every grpId in the local logs resolves to a name |
+| **M0** ✅ | Scaffold: electron-vite + React + TS, node:sqlite, Vitest, typed IPC skeleton (ESLint/Prettier and DB migrations still to add, with M3) | `npm run dev` opens a window; `npm test` passes |
+| **M1** ✅ | Log ingestion: tailer, parser, state machine; **replay CLI** (`npm run replay -- <log> [--speed 10x]`) feeding the same pipeline; fixture sanitizer script | Replaying the local logs yields correct matches/games (3 Bo3 matches in current log: verify results, play/draw, mulligans against what you remember) |
+| **M2** 🟡 | Card DB: Arena SQLite reader ✅ + Scryfall bulk download (weekly) — still to do | Every grpId in the local logs resolves to a name |
 | **M3** | Persistence + stats: decks/versions, matches/games, rank snapshots; main window with deck list, combined + per-version winrate, play/draw, mulligans, rank history chart | Dashboard is correct for the replayed logs |
 | **M4** | My library overlay | Live during a real match: counts tick down on draws, G2/G3 use the sideboarded deck |
 | **M5** | Archive: scrapers ×3, normalization, daily schedule + "Sync now", sync status UI | 30 days of Standard + Pioneer lists in DB; parser tests green |
@@ -174,7 +182,15 @@ M1, M2 and M5 are independent and can be built in parallel after M0.
   accelerated speed and writes to a throwaway DB.
 - Scraper parsers are tested against saved HTML. The live network is never hit in tests.
 
-## 9. Open questions
+## 9. Progress log
+
+- **2026-12-04:** M0 + M1 done; Arena card DB reader done. Replaying both local logs gives
+  7 matches (4 Bo1, 3 Bo3) with results, play/draw, mulligans, opponent cards and 8 rank
+  snapshots. Library tracking agrees with the game's library count in 1342/1342 board states.
+  Two sanitized Bo3 fixtures are in `tests/fixtures/`, with 18 tests passing.
+  `npm run smoke` boots Electron and ingests the logs.
+
+## 10. Open questions
 
 1. Confirm "Pioneer" means the Explorer queue (§2.1).
 2. Should Bo1 matches be ignored entirely, or stored but hidden? (Proposal: ignore for v1.)
