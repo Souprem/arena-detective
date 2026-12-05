@@ -10,7 +10,7 @@
  * robots.txt asks for `Crawl-delay: 5`, which the PoliteFetcher honours.
  */
 import * as cheerio from 'cheerio';
-import type { ArchiveFormat, DeckRef, Fetcher, RawDeck, Scraper } from '../types';
+import type { ArchiveFormat, DeckRef, Fetcher, Listing, RawDeck, Scraper } from '../types';
 import { cleanText, dmyToIso, isoParts, parseDeckText } from './common';
 
 export const BASE = 'https://www.mtgtop8.com';
@@ -93,15 +93,16 @@ export class MtgTop8Scraper implements Scraper {
     private readonly opts: { maxPages?: number } = {},
   ) {}
 
-  async listRecent(format: ArchiveFormat, since: string, isKnown?: (url: string) => boolean): Promise<DeckRef[]> {
+  async listRecent(format: ArchiveFormat, since: string): Promise<Listing> {
     const maxPages = this.opts.maxPages ?? 100;
     const refs: DeckRef[] = [];
     const seen = new Set<string>();
     for (let page = 1; page <= maxPages; page++) {
       const { rows, hasNext } = parseSearchResults(await this.fetcher.get(searchUrl(format, since, page)));
-      const pageRefs: DeckRef[] = rows
-        .filter((r) => (!r.date || r.date >= since) && (!r.format || r.format === format) && !seen.has(r.url))
-        .map((r) => ({
+      for (const r of rows) {
+        if ((r.date && r.date < since) || (r.format && r.format !== format) || seen.has(r.url)) continue;
+        seen.add(r.url);
+        refs.push({
           site: this.site,
           url: r.url,
           format,
@@ -110,14 +111,12 @@ export class MtgTop8Scraper implements Scraper {
           eventDate: r.date,
           finish: r.finish,
           player: r.player,
-        }));
-      if (isKnown && pageRefs.length && pageRefs.every((r) => isKnown(r.url))) break;
-      for (const r of pageRefs) seen.add(r.url);
-      refs.push(...pageRefs);
+        });
+      }
       const allOld = rows.length > 0 && rows.every((r) => r.date !== null && r.date < since);
-      if (!hasNext || !rows.length || allOld) break;
+      if (!hasNext || !rows.length || allOld) return { refs, complete: true };
     }
-    return refs;
+    return { refs, complete: false };
   }
 
   async fetchDeck(ref: DeckRef): Promise<RawDeck> {

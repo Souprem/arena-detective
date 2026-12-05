@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { archetypeKey, displayName } from '../src/core/archive/archetypes';
 import { ArchiveStore } from '../src/core/archive/archiveStore';
-import { syncArchive, syncDue } from '../src/core/archive/sync';
+import { MtgDecksScraper } from '../src/core/archive/scrapers/mtgdecks';
+import { listingStart, syncArchive, syncDue } from '../src/core/archive/sync';
 import type { ArchiveFormat, DeckRef, RawDeck, Scraper, Site } from '../src/core/archive/types';
 import { openDb } from '../src/core/db/db';
+import { FakeFetcher, fixture } from './scrapers/fakes';
 
 describe('archetype normalization', () => {
   it.each([
@@ -12,6 +14,7 @@ describe('archetype normalization', () => {
     [['Izzet Phoenix', 'UR Phoenix', 'U/R Phoenix'], 'Izzet Phoenix'],
     [['4c Omnath', 'Four-Color Omnath', '4-Color Omnath'], '4c Omnath'],
     [['5c Ramp', 'Five-Color Ramp'], '5c Ramp'],
+    [['4/5C Control', '4/5c Control', '4c Control', '4-5C Control', 'Four Color Control'], '4c Control'],
     [['Selesnya Company', 'G/W Company', 'GW Company'], 'Selesnya Company'],
     [['Lotus Field Combo', 'lotus field combo'], 'Lotus Field Combo'],
   ])('%j → %s', (names, expected) => {
@@ -71,12 +74,16 @@ describe('ArchiveStore', () => {
 
 class FakeScraper implements Scraper {
   fetched: string[] = [];
+  listedSince: string[] = [];
+  onFetch?: (url: string) => void;
   constructor(readonly site: Site, private refs: DeckRef[], private failOn = new Set<string>()) {}
   async listRecent(format: ArchiveFormat, since: string) {
-    return this.refs.filter((r) => r.format === format && (r.eventDate ?? '') >= since);
+    this.listedSince.push(since);
+    return { refs: this.refs.filter((r) => r.format === format && (r.eventDate ?? '') >= since), complete: true };
   }
   async fetchDeck(ref: DeckRef): Promise<RawDeck> {
     this.fetched.push(ref.url);
+    this.onFetch?.(ref.url);
     if (this.failOn.has(ref.url)) throw new Error('boom');
     return { ...ref, main: [{ name: 'Card', qty: 4 }], side: [] };
   }
@@ -104,6 +111,98 @@ describe('syncArchive', () => {
       ['mtggoldfish', 1, null],
       ['mtgtop8', 1, null],
     ]);
+  });
+
+  // One deck a day for 40 days back from 2026-12-04, newest first.
+  const daily = (site: Site) =>
+    Array.from({ length: 40 }, (_, i) => ref(site, `${site}-${i}`, new Date(now - i * 86400_000).toISOString().slice(0, 10)));
+
+  it('backfills older decks even when the newest ones are already stored', async () => {
+    const s = new ArchiveStore(openDb(':memory:'));
+    // An earlier run stored only the 3 newest decks before it was interrupted.
+    for (const r of daily('mtgtop8').slice(0, 3)) s.saveDeck({ ...r, main: [{ name: 'Card', qty: 4 }], side: [] });
+    const sc = new FakeScraper('mtgtop8', daily('mtgtop8'));
+    const r = await syncArchive(s, [sc], { formats: ['pioneer'], now });
+    expect(sc.listedSince).toEqual(['2026-11-04']);
+    expect(r).toEqual({ added: 28, errors: [], warnings: [] }); // days 3..30 of the window
+    expect(sc.fetched[0]).toBe('mtgtop8-3');
+    expect(s.coverage('mtgtop8', 'pioneer')).toEqual({ since: '2026-11-04', until: '2026-12-04' });
+  });
+
+  it('resumes an interrupted run, then re-lists only recent days', async () => {
+    const s = new ArchiveStore(openDb(':memory:'));
+    const sc = new FakeScraper('mtgtop8', daily('mtgtop8'));
+    const ctl = new AbortController();
+    sc.onFetch = () => sc.fetched.length === 5 && ctl.abort();
+    const r1 = await syncArchive(s, [sc], { formats: ['pioneer'], now, signal: ctl.signal });
+    expect(r1.added).toBe(5);
+    expect(s.coverage('mtgtop8', 'pioneer')).toBeNull(); // cut short: nothing marked covered
+    expect(s.syncStatus()[0]!.error).toBe('cancelled');
+
+    sc.fetched = [];
+    const r2 = await syncArchive(s, [sc], { formats: ['pioneer'], now });
+    expect(r2.added).toBe(31 - 5);
+    expect(sc.fetched[0]).toBe('mtgtop8-5'); // picks up where the first run stopped
+    expect(s.coverage('mtgtop8', 'pioneer')).toEqual({ since: '2026-11-04', until: '2026-12-04' });
+
+    // Next day: only the last week (plus the new day) is listed again.
+    const r3 = await syncArchive(s, [sc], { formats: ['pioneer'], now: now + 86400_000 });
+    expect(sc.listedSince.at(-1)).toBe('2026-11-27');
+    expect(r3).toEqual({ added: 0, errors: [], warnings: [] });
+    expect(s.coverage('mtgtop8', 'pioneer')).toEqual({ since: '2026-11-04', until: '2026-12-05' });
+  });
+
+  it('chooses where to stop listing from coverage', () => {
+    expect(listingStart(null, '2026-11-04')).toEqual({ since: '2026-11-04', incremental: false });
+    // Covered range starts after the window start: the gap must be backfilled.
+    expect(listingStart({ since: '2026-11-20', until: '2026-12-03' }, '2026-11-04').incremental).toBe(false);
+    // Covered range ended before the window start (app unused for weeks): full listing.
+    expect(listingStart({ since: '2026-09-01', until: '2026-10-01' }, '2026-11-04').incremental).toBe(false);
+    expect(listingStart({ since: '2026-11-01', until: '2026-12-03' }, '2026-11-04')).toEqual({ since: '2026-11-26', incremental: true });
+    expect(listingStart({ since: '2026-11-01', until: '2026-11-06' }, '2026-11-04')).toEqual({ since: '2026-11-04', incremental: true });
+  });
+
+  it('reports a listing with nothing in it as an error', async () => {
+    const s = new ArchiveStore(openDb(':memory:'));
+    const r = await syncArchive(s, [new FakeScraper('mtgdecks', [])], { formats: ['pioneer'], now });
+    expect(r.errors).toEqual([{ site: 'mtgdecks', format: 'pioneer', error: 'listing returned no decks since 2026-11-04 (page layout changed?)' }]);
+    expect(s.coverage('mtgdecks', 'pioneer')).toBeNull();
+  });
+
+  it('marks runs left unfinished by an earlier session as interrupted', async () => {
+    const s = new ArchiveStore(openDb(':memory:'));
+    s.startRun('mtgdecks', 'pioneer', now - 3600_000);
+    await syncArchive(s, [], { formats: ['pioneer'], now });
+    expect(s.syncStatus()).toMatchObject([{ site: 'mtgdecks', error: 'interrupted before finishing' }]);
+  });
+
+  describe('against saved mtgdecks pages', () => {
+    const NOW = Date.parse('2026-12-04T12:00:00Z');
+    const pages = (tournament: string) =>
+      new FakeFetcher([
+        ['https://mtgdecks.net/Pioneer/tournaments', fixture('mtgdecks', 'tournaments.html')],
+        ['https://mtgdecks.net/Pioneer/tournaments/page:2', '<html><body></body></html>'],
+        [(u) => u.includes('-tournament-'), tournament],
+        [(u) => u.includes('-decklist-by-'), fixture('mtgdecks', 'deck-3206155.html')],
+      ]);
+
+    it('fetches the decks behind an already-stored newest deck', async () => {
+      const s = new ArchiveStore(openDb(':memory:'));
+      const known = 'https://mtgdecks.net/Pioneer/jund-sacrifice-decklist-by-moreno13-3206155';
+      s.saveDeck({ ...ref('mtgdecks', known, '2026-12-03'), main: [{ name: 'Card', qty: 4 }], side: [] });
+      const f = pages(fixture('mtgdecks', 'tournament.html'));
+      const r = await syncArchive(s, [new MtgDecksScraper(f, { now: () => new Date(NOW) })], { formats: ['pioneer'], now: NOW });
+      expect(r).toEqual({ added: 3, errors: [], warnings: [] });
+      expect(f.calls).not.toContain(known);
+    });
+
+    it('reports tournament pages without decks as an error', async () => {
+      const s = new ArchiveStore(openDb(':memory:'));
+      const empty = fixture('mtgdecks', 'tournament.html').replace(/-decklist-by-/g, '-something-else-');
+      const r = await syncArchive(s, [new MtgDecksScraper(pages(empty), { now: () => new Date(NOW) })], { formats: ['pioneer'], now: NOW });
+      expect(r.errors).toHaveLength(1);
+      expect(r.errors[0]!.error).toMatch(/listing returned no decks/);
+    });
   });
 
   it('knows when the daily sync is due', () => {
@@ -137,6 +236,33 @@ describe('cross-site dedupe', () => {
     s.saveDeck({ ...raw('t1', 'BR Midrange', '2026-12-01', [['thoughtseize', 4]]), site: 'mtgtop8' });
     s.saveDeck({ ...raw('t2', 'Rakdos Midrange', '2026-12-01', [['Thoughtseize', 4]]), site: 'mtgtop8', player: 'someone else' });
     expect(s.candidates('pioneer', '2026-11-01').map((l) => l.url)).toEqual(['g1', 't2']);
+  });
+});
+
+describe('labelUnnamed', () => {
+  const card = (n: string, q = 4): [string, number] => [n, q];
+  const izzet = [card('Arclight Phoenix'), card('Opt'), card('Consider'), card('Spikefield Hazard'), card('Steam Vents'), card('Island', 8)];
+  const rakdos = [card('Thoughtseize'), card('Fatal Push'), card('Bloodtithe Harvester'), card('Blood Crypt'), card('Swamp', 8)];
+  const mtgo = (url: string, main: [string, number][], player = 'p') => ({ ...raw(url, '', '2026-12-01', main), site: 'mtgo' as const, archetypeRaw: null, player });
+
+  it('names MTGO lists from an exact twin, else from similar named lists', () => {
+    const s = new ArchiveStore(openDb(':memory:'));
+    s.saveDeck({ ...raw('t1', 'UR Phoenix', '2026-12-01', izzet), site: 'mtgtop8', player: 'alice' });
+    s.saveDeck({ ...raw('t2', 'Rakdos Midrange', '2026-12-01', rakdos), site: 'mtgtop8', player: 'bob' });
+    s.saveDeck(mtgo('m-twin', izzet, 'alice')); // same 75 + player as t1
+    s.saveDeck(mtgo('m-close', [...rakdos.slice(0, 4), card('Swamp', 6), card('Duress', 2)], 'carol'));
+    s.saveDeck(mtgo('m-other', [card('Lotus Field'), card('Hidden Strings'), card('Forest', 12)], 'dave'));
+    expect(s.labelUnnamed('pioneer', '2026-11-01')).toBe(2);
+    const arch = (url: string) => s.candidates('pioneer', '2026-11-01').find((l) => l.url === url)?.archetype;
+    expect(arch('m-close')).toBe('Rakdos Midrange');
+    expect(arch('m-other')).toBe('Unknown');
+    // The twin is deduped out of candidates, but carries the name in the DB.
+    expect(s.deck(s.candidates('pioneer', '2026-11-01').find((l) => l.url === 't1')!.id)!.archetype).toBe('Izzet Phoenix');
+    const twin = s.db.prepare("SELECT a.canonical_name AS n FROM source_decks d JOIN archetypes a ON a.id = d.archetype_id WHERE url = 'm-twin'").get() as { n: string };
+    expect(twin.n).toBe('Izzet Phoenix');
+    // relabelDecks leaves them named.
+    s.relabelDecks();
+    expect(arch('m-close')).toBe('Rakdos Midrange');
   });
 });
 

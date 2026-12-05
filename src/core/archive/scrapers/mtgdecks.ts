@@ -13,7 +13,7 @@
  * our client, the fetcher raises `BlockedError`.
  */
 import * as cheerio from 'cheerio';
-import type { ArchiveFormat, DeckCard, DeckRef, Fetcher, RawDeck, Scraper } from '../types';
+import type { ArchiveFormat, DeckCard, DeckRef, Fetcher, Listing, RawDeck, Scraper } from '../types';
 import { addCard, cleanName, cleanText, decodeResidualEntities, parseDeckText } from './common';
 
 export const BASE = 'https://mtgdecks.net';
@@ -164,7 +164,7 @@ export class MtgDecksScraper implements Scraper {
     private readonly opts: { maxPages?: number; now?: () => Date } = {},
   ) {}
 
-  async listRecent(format: ArchiveFormat, since: string, isKnown?: (url: string) => boolean): Promise<DeckRef[]> {
+  async listRecent(format: ArchiveFormat, since: string): Promise<Listing> {
     const maxPages = this.opts.maxPages ?? 20;
     const now = this.opts.now?.() ?? new Date();
     const refs: DeckRef[] = [];
@@ -172,16 +172,17 @@ export class MtgDecksScraper implements Scraper {
     let pageUrl: string | null = eventListUrl(format);
     for (let page = 0; pageUrl && page < maxPages; page++) {
       const { events, nextUrl } = parseEventList(await this.fetcher.get(pageUrl), now);
-      if (!events.length) break;
+      if (!events.length) return { refs, complete: true };
       for (const ev of events) {
-        if (ev.date && ev.date < since) return refs;
+        if (ev.date && ev.date < since) return { refs, complete: true };
         if (ev.format && ev.format !== format) continue;
         const t = parseTournament(await this.fetcher.get(ev.url));
         const eventDate = t.date ?? ev.date;
-        if (eventDate && eventDate < since) return refs;
-        const eventRefs: DeckRef[] = t.decks
-          .filter((d) => !seen.has(d.url))
-          .map((d) => ({
+        if (eventDate && eventDate < since) return { refs, complete: true };
+        for (const d of t.decks) {
+          if (seen.has(d.url)) continue;
+          seen.add(d.url);
+          refs.push({
             site: this.site,
             url: d.url,
             format,
@@ -190,14 +191,12 @@ export class MtgDecksScraper implements Scraper {
             eventDate,
             finish: d.finish,
             player: d.player,
-          }));
-        if (isKnown && eventRefs.length && eventRefs.every((r) => isKnown(r.url))) return refs;
-        for (const r of eventRefs) seen.add(r.url);
-        refs.push(...eventRefs);
+          });
+        }
       }
       pageUrl = nextUrl;
     }
-    return refs;
+    return { refs, complete: !pageUrl };
   }
 
   async fetchDeck(ref: DeckRef): Promise<RawDeck> {

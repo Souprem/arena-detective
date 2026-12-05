@@ -83,7 +83,8 @@ describe('MtgDecksScraper', () => {
       ['https://mtgdecks.net/Pioneer/jund-sacrifice-decklist-by-moreno13-3206155', deck],
     ]);
     const s = new MtgDecksScraper(f, { now: () => NOW, maxPages: 1 });
-    const refs = await s.listRecent('pioneer', '2026-11-04');
+    const { refs, complete } = await s.listRecent('pioneer', '2026-11-04');
+    expect(complete).toBe(false); // stopped at the page cap with a next page left
     // 4 events, all served the same fixture: decks are de-duplicated by URL.
     expect(f.calls.filter((u) => u.includes('-tournament-'))).toHaveLength(4);
     expect(refs).toHaveLength(4);
@@ -94,8 +95,8 @@ describe('MtgDecksScraper', () => {
 
   it('stops before events older than since', async () => {
     const f = new FakeFetcher([['https://mtgdecks.net/Pioneer/tournaments', list]]);
-    const refs = await new MtgDecksScraper(f, { now: () => NOW }).listRecent('pioneer', '2026-12-10');
-    expect(refs).toEqual([]);
+    const listing = await new MtgDecksScraper(f, { now: () => NOW }).listRecent('pioneer', '2026-12-10');
+    expect(listing).toEqual({ refs: [], complete: true });
     expect(f.calls).toHaveLength(1);
   });
 });

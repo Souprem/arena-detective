@@ -160,3 +160,22 @@ describe('PoliteFetcher', () => {
     await expect(h.fetcher.get('https://a.test/mtgo')).resolves.toBe('1 Jötun Spirit');
   });
 });
+
+describe('PoliteFetcher timeouts', () => {
+  it('aborts a stalled request and retries it instead of hanging the host queue', async () => {
+    let calls = 0;
+    const fetchImpl = ((input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/robots.txt')) return Promise.resolve(new Response('User-agent: *\nAllow: /\n'));
+      calls++;
+      // First attempt never answers (until aborted); the retry succeeds.
+      if (calls === 1) {
+        return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+      }
+      return Promise.resolve(new Response('ok'));
+    }) as typeof fetch;
+    const f = new PoliteFetcher({ fetchImpl, timeoutMs: 20, sleep: async () => {}, minIntervalMs: 0, jitterMs: 0 });
+    await expect(f.get('https://example.test/page')).resolves.toBe('ok');
+    expect(calls).toBe(2);
+  });
+});

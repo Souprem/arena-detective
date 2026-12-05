@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Arena Detective archive sync
+
+[Timer]
+# MTGO posts the previous day's results during the US day; 11:00 UTC catches them and is off-peak.
+OnCalendar=*-*-* 11:00:00 UTC
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

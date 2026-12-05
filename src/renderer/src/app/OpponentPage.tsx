@@ -6,7 +6,7 @@ import { clock, formatLabel, pct } from '../ui/format';
 import { useData } from '../ui/hooks';
 
 const BASICS = /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/;
-const SITE_NAMES: Record<string, string> = { mtgtop8: 'MTGTop8', mtgdecks: 'mtgdecks.net', mtggoldfish: 'MTGGoldfish' };
+const SITE_NAMES: Record<string, string> = { mtgo: 'MTGO', mtgtop8: 'MTGTop8', mtgdecks: 'mtgdecks.net', mtggoldfish: 'MTGGoldfish' };
 
 /**
  * What the opponent is likely on: archetype odds, every archived list of the chosen archetype

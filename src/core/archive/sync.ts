@@ -18,14 +18,39 @@ export interface SyncProgress {
 export interface SyncResult {
   added: number;
   errors: Array<{ site: string; format: ArchiveFormat; error: string }>;
+  /** Non-fatal problems (e.g. events whose lists weren't published yet). */
+  warnings: Array<{ site: string; format: ArchiveFormat; warning: string }>;
 }
 
+const DAY_MS = 86_400_000;
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
+const addDays = (iso: string, n: number) => isoDay(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS);
+
+/**
+ * Days re-listed behind the covered range on an incremental sync: sites post some events (paper
+ * results, late MTGO dumps) a few days after they happened.
+ */
+export const RELIST_OVERLAP_DAYS = 7;
+
+/**
+ * Where a site/format's listing walk should stop. Lists the whole window unless an earlier complete
+ * run already covers it, in which case only the recent days (plus overlap) are re-listed.
+ */
+export function listingStart(coverage: { since: string; until: string } | null, windowStart: string): { since: string; incremental: boolean } {
+  if (!coverage || coverage.since > windowStart || coverage.until < windowStart) return { since: windowStart, incremental: false };
+  const s = addDays(coverage.until, -RELIST_OVERLAP_DAYS);
+  return { since: s > windowStart ? s : windowStart, incremental: true };
+}
 
 /**
  * Pulls the last ~30 days of lists from every scraper for every format.
  * Sites run concurrently (each Fetcher rate-limits per host); a failing site or deck never
- * aborts the others. Incremental: already-stored URLs are skipped.
+ * aborts the others.
+ *
+ * Every run lists back to the window start unless `sync_coverage` shows an earlier run already
+ * fetched that range, and fetches only decks not yet stored. Decks are saved as they arrive, so an
+ * interrupted run resumes where it stopped; coverage advances only when a run lists and fetches its
+ * whole range.
  */
 export async function syncArchive(
   store: ArchiveStore,
@@ -35,14 +60,17 @@ export async function syncArchive(
     now?: number;
     onProgress?: (p: SyncProgress) => void;
     signal?: AbortSignal;
-    /** Cap per site/format, mainly for tests and sample runs. */
+    /** Cap per site/format, mainly for tests and sample runs. A capped run does not advance coverage. */
     maxDecks?: number;
   } = {},
 ): Promise<SyncResult> {
   const now = opts.now ?? Date.now();
   const formats = opts.formats ?? ['standard', 'pioneer'];
-  const since = isoDay(now - ARCHIVE_WINDOW_DAYS * 86400_000);
-  const result: SyncResult = { added: 0, errors: [] };
+  const windowStart = isoDay(now - ARCHIVE_WINDOW_DAYS * DAY_MS);
+  const today = isoDay(now);
+  const result: SyncResult = { added: 0, errors: [], warnings: [] };
+  store.closeAbandonedRuns();
+  store.relabelDecks();
 
   await Promise.all(
     scrapers.map(async (scraper) => {
@@ -54,11 +82,20 @@ export async function syncArchive(
         const report = (p: Omit<SyncProgress, 'site' | 'format'>) => opts.onProgress?.({ site: scraper.site, format, ...p });
         try {
           report({ phase: 'listing', done: 0, total: 0 });
-          const refs = (await scraper.listRecent(format, since, (u) => store.isKnown(u)))
-            .filter((r) => !store.isKnown(r.url))
-            .slice(0, opts.maxDecks ?? Infinity);
+          const coverage = store.coverage(scraper.site, format);
+          const start = listingStart(coverage, windowStart);
+          const listing = await scraper.listRecent(format, start.since);
+          // MTGO alone posts several events a day, so a listing with nothing in it means the site
+          // changed its layout or is serving us something else, not that there were no events.
+          if (!listing.refs.length) throw new Error(`listing returned no decks since ${start.since} (page layout changed?)`);
+          const todo = listing.refs.filter((r) => !store.isKnown(r.url));
+          const refs = todo.slice(0, opts.maxDecks ?? Infinity);
+          let aborted = false;
           for (const [i, ref] of refs.entries()) {
-            if (opts.signal?.aborted) break;
+            if (opts.signal?.aborted) {
+              aborted = true;
+              break;
+            }
             report({ phase: 'fetching', done: i, total: refs.length });
             try {
               const deck = await scraper.fetchDeck(ref);
@@ -72,8 +109,17 @@ export async function syncArchive(
             }
           }
           // A single dead deck link shouldn't flag the whole site; repeated failures likely mean breakage.
-          const error = failures >= 3 && !added ? `all ${failures} deck fetches failed` : null;
-          store.finishRun(run, added, error, Date.now());
+          let error = failures >= 3 && !added ? `all ${failures} deck fetches failed` : null;
+          // An incomplete listing the scraper explained (warnings) is reported as such, not as an error.
+          if (!error && !listing.complete && !listing.warnings?.length) error = `listing stopped before ${start.since} (page limit reached)`;
+          for (const w of listing.warnings ?? []) {
+            console.warn(`[sync] ${scraper.site} ${format}: ${w}`);
+            result.warnings.push({ site: scraper.site, format, warning: w });
+          }
+          if (!error && !aborted && refs.length === todo.length && !listing.warnings?.length) {
+            store.setCoverage(scraper.site, format, start.incremental && coverage ? coverage.since : start.since, today);
+          }
+          store.finishRun(run, added, error ?? (aborted ? 'cancelled' : null), Date.now());
           if (error) result.errors.push({ site: scraper.site, format, error });
           report({ phase: 'done', done: refs.length, total: refs.length });
         } catch (e) {
@@ -85,7 +131,8 @@ export async function syncArchive(
       }
     }),
   );
-  store.prune(isoDay(now - RETAIN_DAYS * 86400_000));
+  for (const format of formats) store.labelUnnamed(format, windowStart);
+  store.prune(isoDay(now - RETAIN_DAYS * DAY_MS));
   return result;
 }
 

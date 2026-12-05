@@ -151,4 +151,21 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE source_decks ADD COLUMN content_hash TEXT;
   CREATE INDEX source_decks_dedupe ON source_decks(format, content_hash, event_date);
   `,
+  /* 4: how far back each site/format has been fully fetched, so syncs backfill and resume */ `
+  CREATE TABLE sync_coverage (
+    site          TEXT NOT NULL,
+    format        TEXT NOT NULL,
+    covered_since TEXT NOT NULL,                   -- YYYY-MM-DD: every listed deck from here ...
+    covered_until TEXT NOT NULL,                   -- ... through here has been fetched
+    PRIMARY KEY (site, format)
+  );
+  `,
+  /* 5: card legality per format (from Scryfall), used by the archive server to drop wrong lists */ `
+  CREATE TABLE card_legality (
+    name       TEXT PRIMARY KEY,                  -- canonical card name
+    standard   TEXT,                              -- Scryfall status: legal / not_legal / banned / restricted; NULL = card unknown
+    pioneer    TEXT,
+    fetched_at INTEGER NOT NULL
+  );
+  `,
 ];

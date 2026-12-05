@@ -60,7 +60,8 @@ describe('MtgTop8Scraper', () => {
       ['https://www.mtgtop8.com/mtgo?d=919490', deckTxt],
     ]);
     const s = new MtgTop8Scraper(f);
-    const refs = await s.listRecent('pioneer', '2026-12-01');
+    const { refs, complete } = await s.listRecent('pioneer', '2026-12-01');
+    expect(complete).toBe(true);
     // Page 1 is fetched, page 2 too (has next); 30/11 rows are filtered out, duplicates across pages dropped.
     expect(f.calls).toEqual([
       'https://www.mtgtop8.com/search?format=PI&date_start=01/12/2026&current_page=1',
@@ -75,10 +76,11 @@ describe('MtgTop8Scraper', () => {
     expect(deck.side).toHaveLength(7);
   });
 
-  it('stops paging when a whole page is already known', async () => {
+  it('reports an incomplete listing when it hits the page cap', async () => {
     const f = new FakeFetcher([[() => true, search]]);
-    const refs = await new MtgTop8Scraper(f).listRecent('pioneer', '2026-11-01', () => true);
-    expect(refs).toEqual([]);
-    expect(f.calls).toHaveLength(1);
+    const { refs, complete } = await new MtgTop8Scraper(f, { maxPages: 2 }).listRecent('pioneer', '2026-11-01');
+    expect(complete).toBe(false);
+    expect(refs.length).toBeGreaterThan(0);
+    expect(f.calls).toHaveLength(2);
   });
 });

@@ -1,9 +1,10 @@
 import type { CandidateList } from '../archive/archiveStore';
+import { finishWeight } from '../archive/weights';
 
 /**
  * Opponent deck inference (see docs/plan.md §5).
  *
- * Each archive list L gets a prior w(L) (recency, optionally scaled by `priorFactor`) and a
+ * Each archive list L gets a prior w(L) (recency × finish, optionally scaled by `priorFactor`) and a
  * likelihood for the cards seen so far:
  *   P(S | L) = Π_{c ∈ S} (c ∈ pool(c, L) ? 1 : ε)
  * where pool is L's main deck for cards seen in game 1 and main ∪ sideboard for cards first
@@ -102,7 +103,7 @@ export function analyzeOpponent(candidates: CandidateList[], seen: SeenCards, op
   // Unnormalized log posteriors.
   const logPrior = candidates.map((l) => {
     const age = l.eventDate ? Math.max(0, (now - Date.parse(l.eventDate)) / 86400_000) : 30;
-    return -age / tau + Math.log(Math.max(1e-9, opts.priorFactor?.(l) ?? 1));
+    return -age / tau + Math.log(finishWeight(l.finish)) + Math.log(Math.max(1e-9, opts.priorFactor?.(l) ?? 1));
   });
   const logPost = candidates.map((l, i) => {
     let lp = logPrior[i]!;

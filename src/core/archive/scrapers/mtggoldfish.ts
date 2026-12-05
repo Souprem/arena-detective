@@ -15,7 +15,7 @@
  *   UNVERIFIED against a live page.
  */
 import * as cheerio from 'cheerio';
-import type { ArchiveFormat, DeckRef, Fetcher, RawDeck, Scraper } from '../types';
+import type { ArchiveFormat, DeckRef, Fetcher, Listing, RawDeck, Scraper } from '../types';
 import { cleanText, isoParts, parseDeckText, todayIso } from './common';
 
 export const BASE = 'https://www.mtggoldfish.com';
@@ -146,7 +146,7 @@ export class MtgGoldfishScraper implements Scraper {
     private readonly opts: { now?: () => Date } = {},
   ) {}
 
-  async listRecent(format: ArchiveFormat, since: string, isKnown?: (url: string) => boolean): Promise<DeckRef[]> {
+  async listRecent(format: ArchiveFormat, since: string): Promise<Listing> {
     const now = this.opts.now?.() ?? new Date();
     const until = todayIso(new Date(now.getTime() + 86_400_000)); // +1 day: site dates are US-local
     const refs: DeckRef[] = [];
@@ -157,14 +157,15 @@ export class MtgGoldfishScraper implements Scraper {
       visited.add(pageUrl);
       const page = parseTournamentSearch(await this.fetcher.get(pageUrl));
       for (const ev of page.events) {
-        if (ev.date && ev.date < since) return refs;
+        if (ev.date && ev.date < since) return { refs, complete: true };
         if (ev.format && ev.format !== format) continue;
         if (ev.deckCount === 0) continue;
         const t = parseTournament(await this.fetcher.get(ev.url));
         if (t.format && t.format !== format) continue;
-        const eventRefs: DeckRef[] = t.decks
-          .filter((d) => !seen.has(d.url))
-          .map((d) => ({
+        for (const d of t.decks) {
+          if (seen.has(d.url)) continue;
+          seen.add(d.url);
+          refs.push({
             site: this.site,
             url: d.url,
             format,
@@ -173,14 +174,12 @@ export class MtgGoldfishScraper implements Scraper {
             eventDate: t.date ?? ev.date,
             finish: d.finish,
             player: d.player,
-          }));
-        if (isKnown && eventRefs.length && eventRefs.every((r) => isKnown(r.url))) return refs;
-        for (const r of eventRefs) seen.add(r.url);
-        refs.push(...eventRefs);
+          });
+        }
       }
       pageUrl = page.nextUrl;
     }
-    return refs;
+    return { refs, complete: true };
   }
 
   async fetchDeck(ref: DeckRef): Promise<RawDeck> {

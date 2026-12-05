@@ -26,23 +26,18 @@ const fetcher = new PoliteFetcher({
   },
 });
 const scraper = createScraper(site as Site, fetcher);
-const since = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
-
-// Keep the live run small: scrapers call isKnown() once per event / listing page (Array.every stops at
-// the first false), so answering "known" from the third call on stops paging after ~2 events or pages,
-// via the same mechanism incremental sync uses.
-let isKnownCalls = 0;
-const isKnown = () => ++isKnownCalls > 2;
+// Keep the live run small: list only the last day of events.
+const since = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
 
 const t0 = Date.now();
 let refs: DeckRef[] = [];
 try {
-  refs = await scraper.listRecent(format as ArchiveFormat, since, isKnown);
+  refs = (await scraper.listRecent(format as ArchiveFormat, since)).refs;
 } catch (err) {
   console.error(`listRecent failed: ${(err as Error).message}`);
   process.exit(1);
 }
-console.log(`\n${site} ${format}: ${refs.length} refs since ${since} (listing capped at ~2 events/pages; ${requests} requests so far)`);
+console.log(`\n${site} ${format}: ${refs.length} refs since ${since} (${requests} requests so far)`);
 const byArch = new Map<string, number>();
 for (const r of refs) byArch.set(r.archetypeRaw ?? '?', (byArch.get(r.archetypeRaw ?? '?') ?? 0) + 1);
 console.log('  top archetypes:', [...byArch].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([a, n]) => `${a} (${n})`).join(', '));

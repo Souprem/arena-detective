@@ -87,7 +87,8 @@ describe('MtgGoldfishScraper', () => {
   it('walks search results and tournament pages, stopping at events older than since', async () => {
     const f = new FakeFetcher(routes());
     const s = new MtgGoldfishScraper(f, { now: () => new Date('2026-12-04T12:00:00Z') });
-    const refs = await s.listRecent('pioneer', '2026-12-03');
+    const { refs, complete } = await s.listRecent('pioneer', '2026-12-03');
+    expect(complete).toBe(true);
     // Events dated 12-04 and 12-03 (3 of them) are fetched; the 12-02 event ends the walk.
     expect(f.calls.filter((u) => u.includes('/tournament/'))).toEqual([
       'https://www.mtggoldfish.com/tournament/68594',
@@ -106,13 +107,6 @@ describe('MtgGoldfishScraper', () => {
       finish: '5-0',
       player: 'ElCucuy',
     });
-  });
-
-  it('stops at the first fully-known event (incremental sync)', async () => {
-    const f = new FakeFetcher(routes());
-    const s = new MtgGoldfishScraper(f, { now: () => new Date('2026-12-04T12:00:00Z') });
-    const refs = await s.listRecent('pioneer', '2026-11-01', (url) => /\/8063[67]\d\d$/.test(url));
-    expect(refs.map((r) => r.eventName)).toEqual(['Pioneer League 2026-12-04', 'Pioneer League 2026-12-04', 'Pioneer League 2026-12-04']);
   });
 
   it('fetches the deck page and parses it', async () => {

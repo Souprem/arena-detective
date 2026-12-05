@@ -64,9 +64,30 @@ export interface OpponentDetail extends OpponentView {
 
 export interface SyncStatusView {
   running: boolean;
+  /** What is running: scraping the sites ('sync') or fetching the server's snapshot ('pull'). */
+  job: 'sync' | 'pull' | null;
   lastSuccess: number | null;
   sites: Array<{ site: string; format: string; finishedAt: number | null; decksAdded: number; total: number; error: string | null }>;
   progress: { site: string; format: string; phase: string; done: number; total: number } | null;
+  /** Set when the archive comes from an archive server instead of local scraping. */
+  server: ServerSyncView | null;
+}
+
+export interface ServerSyncView {
+  url: string;
+  /** Snapshot version imported, null before the first successful download. */
+  version: string | null;
+  /** When the server built the snapshot (epoch ms). */
+  builtAt: number | null;
+  lists: number | null;
+  sources: Array<{ site: string; format: string; lists: number; lastRunAt: number | null; error: string | null }>;
+  warnings: string[];
+  /** Lists the server dropped for containing cards not legal in their format. */
+  excludedIllegal: number;
+  lastCheck: number | null;
+  lastError: string | null;
+  /** No snapshot yet, or the newest one is over 2 days old. */
+  stale: boolean;
 }
 
 export type FormatFilter = 'all' | 'standard' | 'pioneer';
@@ -121,7 +142,10 @@ export interface RendererApi {
   openExternal(url: string): Promise<void>;
   // sync
   getSyncStatus(): Promise<SyncStatusView>;
-  syncNow(): Promise<void>;
+  /** Pulls from the archive server when one is set; `local` scrapes the sites instead. */
+  syncNow(opts?: { local?: boolean }): Promise<void>;
+  /** Sets the archive server address ('' = none, scrape locally). */
+  setArchiveServer(url: string): Promise<{ ok: boolean; error?: string }>;
   onSyncStatus(cb: (s: SyncStatusView) => void): () => void;
   // overlays
   getLibrary(): Promise<LibraryView | null>;
@@ -164,6 +188,7 @@ export const IPC = {
   openExternal: 'shell:open',
   getSyncStatus: 'sync:get',
   syncNow: 'sync:now',
+  setArchiveServer: 'sync:server:set',
   syncStatus: 'sync:push',
   getLibrary: 'library:get',
   getOpponent: 'opponent:get',

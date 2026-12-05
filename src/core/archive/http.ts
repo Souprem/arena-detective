@@ -52,6 +52,8 @@ export interface PoliteFetcherOptions {
   backoffBaseMs?: number;
   /** Ignore robots.txt Crawl-delay values above this (seconds). Default 30. */
   maxCrawlDelaySec?: number;
+  /** Abort a request (connect + body) after this long; it is then retried like a network error. Default 60 s. */
+  timeoutMs?: number;
   fetchImpl?: typeof fetch;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -106,6 +108,7 @@ export class PoliteFetcher implements Fetcher {
   private readonly maxRetries: number;
   private readonly backoffBaseMs: number;
   private readonly maxCrawlDelaySec: number;
+  private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -119,6 +122,7 @@ export class PoliteFetcher implements Fetcher {
     this.maxRetries = opts.maxRetries ?? 3;
     this.backoffBaseMs = opts.backoffBaseMs ?? 5000;
     this.maxCrawlDelaySec = opts.maxCrawlDelaySec ?? 30;
+    this.timeoutMs = opts.timeoutMs ?? 60_000;
     this.fetchImpl = opts.fetchImpl ?? ((input, init) => fetch(input, init));
     this.now = opts.now ?? Date.now;
     this.sleep = opts.sleep ?? realSleep;
@@ -209,9 +213,12 @@ export class PoliteFetcher implements Fetcher {
       }
       host.lastRequestAt = this.now();
       try {
+        // A stalled connection would otherwise hold this host's queue (and the whole sync) forever.
+        // The signal also covers reading the body.
         const res = await this.fetchImpl(url, {
           headers: { 'User-Agent': this.userAgent, Accept: 'text/html,text/plain;q=0.9,*/*;q=0.5' },
           redirect: 'follow',
+          signal: AbortSignal.timeout(this.timeoutMs),
         });
         const body = decodeBody(await res.arrayBuffer(), res.headers.get('content-type'));
         return { status: res.status, headers: res.headers, body };

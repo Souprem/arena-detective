@@ -52,12 +52,16 @@ export function archetypeKey(raw: string): string {
     .toLowerCase()
     .replace(/[’']/g, '')
     .replace(/\bred deck wins\b|\brdw\b/g, 'mono red aggro')
+    // "4/5C", "4-5c", "4 or 5 color": four- or five-color piles; grouped with 4c (before the 5c rule
+    // below would turn the "5c" half into "4/fivecolor").
+    .replace(/\b(4|four)\s*(?:\/|-|or)\s*(5|five)[\s-]?c(olou?r)?\b/g, '4c')
     .replace(/\b(5|five)[\s-]?c(olou?r)?\b/g, 'fivecolor')
     .replace(/\b(4|four)[\s-]?c(olou?r)?\b/g, '4c')
     .replace(/[^a-z0-9/ -]+/g, ' ');
   // "B/R", "w-u", "UR" as a standalone token are color pairs.
   s = s.replace(/\b([wubrg])\s*[/-]\s*([wubrg])(?:\s*[/-]\s*([wubrg]))?\b/g, (_m, a, b, c) => `${a}${b}${c ?? ''}`);
-  s = s.replace(/-/g, ' ');
+  // Any separators left over ("Mono-Red", "Control/Combo") just split words.
+  s = s.replace(/[-/]/g, ' ');
   const colors: string[] = [];
   const rest: string[] = [];
   let mono = false;

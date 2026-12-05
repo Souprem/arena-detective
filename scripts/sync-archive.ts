@@ -5,7 +5,7 @@
  */
 import { ArchiveStore } from '../src/core/archive/archiveStore';
 import { PoliteFetcher } from '../src/core/archive/http';
-import { createScraper } from '../src/core/archive/scrapers';
+import { DEFAULT_SITES, createScraper } from '../src/core/archive/scrapers';
 import { syncArchive } from '../src/core/archive/sync';
 import type { ArchiveFormat, Site } from '../src/core/archive/types';
 import { openDb } from '../src/core/db/db';
@@ -17,7 +17,7 @@ if (!dbPath) {
   console.error('usage: sync-archive <db path> [--max N] [--format f] [--site s]');
   process.exit(1);
 }
-const sites = (opt('site').length ? opt('site') : ['mtgtop8', 'mtgdecks']) as Site[];
+const sites = (opt('site').length ? opt('site') : DEFAULT_SITES) as Site[];
 const formats = (opt('format').length ? opt('format') : ['standard', 'pioneer']) as ArchiveFormat[];
 const max = opt('max')[0] ? Number(opt('max')[0]) : undefined;
 

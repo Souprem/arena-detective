@@ -48,7 +48,7 @@ function createMainWindow() {
     webPreferences: { preload, contextIsolation: true, sandbox: false },
   });
   load(mainWindow, 'app');
-  // Source links (MTGTop8, mtgdecks) open in the browser, never inside the app.
+  // Source links (MTGO, MTGTop8, ...) open in the browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
@@ -130,7 +130,8 @@ app.whenReady().then(async () => {
     app.focus({ steal: true });
   });
   ipcMain.handle(IPC.getSyncStatus, () => sync.status());
-  ipcMain.handle(IPC.syncNow, () => sync.syncNow());
+  ipcMain.handle(IPC.syncNow, (_e, opts?: { local?: boolean }) => sync.syncNow(opts ?? {}));
+  ipcMain.handle(IPC.setArchiveServer, (_e, url: string) => sync.setServerUrl(String(url ?? '')));
   ipcMain.handle(IPC.getLibrary, () => live.libraryView());
   ipcMain.handle(IPC.getOpponent, () => live.opponentView());
   ipcMain.handle(IPC.getOverlayMode, () => overlays.getMode());

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { canonicalCardName } from '../cards/arenaCardDb';
+import { classifyDeck } from '../matching/opponent';
 import { tx, type Db } from '../db/db';
 import { archetypeKey, displayName } from './archetypes';
 import type { ArchiveFormat, DeckCard, RawDeck, Site } from './types';
@@ -13,6 +14,7 @@ export interface CandidateList {
   eventName: string | null;
   eventDate: string | null;
   finish: string | null;
+  player?: string | null;
   main: Map<string, number>;
   side: Map<string, number>;
 }
@@ -116,7 +118,7 @@ export class ArchiveStore {
   candidates(format: ArchiveFormat, since: string): CandidateList[] {
     const decks = this.db
       .prepare(
-        `SELECT s.id, s.site, s.url, s.event_name, s.event_date, s.finish, s.archetype_raw,
+        `SELECT s.id, s.site, s.url, s.event_name, s.event_date, s.finish, s.player, s.archetype_raw,
                 a.canonical_name AS archetype
          FROM source_decks s LEFT JOIN archetypes a ON a.id = s.archetype_id
          WHERE s.id IN (SELECT MIN(id) FROM source_decks WHERE format = ? AND event_date >= ?
@@ -134,6 +136,7 @@ export class ArchiveStore {
         eventName: d.event_name,
         eventDate: d.event_date,
         finish: d.finish,
+        player: d.player ?? null,
         main: new Map(),
         side: new Map(),
       });
@@ -187,6 +190,108 @@ export class ArchiveStore {
 
   finishRun(id: number, decksAdded: number, error: string | null, at = Date.now()): void {
     this.db.prepare('UPDATE sync_runs SET finished_at = ?, decks_added = ?, error = ? WHERE id = ?').run(at, decksAdded, error, id);
+  }
+
+  /**
+   * Re-resolves every stored deck's archetype from its raw site name, so fixes to the name
+   * normalization reach decks stored before them. User aliases still apply. Returns decks changed.
+   */
+  relabelDecks(): number {
+    return tx(this.db, () => {
+      // Lists without a site name (MTGO) are named by labelUnnamed instead.
+      const rows = this.db.prepare('SELECT id, format, archetype_raw, archetype_id FROM source_decks WHERE archetype_raw IS NOT NULL').all() as {
+        id: number;
+        format: ArchiveFormat;
+        archetype_raw: string | null;
+        archetype_id: number | null;
+      }[];
+      const upd = this.db.prepare('UPDATE source_decks SET archetype_id = ? WHERE id = ?');
+      let changed = 0;
+      for (const r of rows) {
+        const id = this.archetypeId(r.format, r.archetype_raw);
+        if (id !== r.archetype_id) {
+          upd.run(id, r.id);
+          changed++;
+        }
+      }
+      return changed;
+    });
+  }
+
+  /**
+   * Names lists that came without an archetype (MTGO publishes none): first from an exact copy of
+   * the same list on a site that names it (same 75 and player), else from the named lists it most
+   * resembles (classifyDeck, mean of the 3 closest; `threshold` = share of cards in common).
+   * Only lists still unnamed are touched. Returns how many were named.
+   */
+  labelUnnamed(format: ArchiveFormat, since: string, threshold = 0.6): number {
+    const unnamed = this.db
+      .prepare('SELECT id, content_hash FROM source_decks WHERE format = ? AND archetype_id IS NULL AND archetype_raw IS NULL AND event_date >= ?')
+      .all(format, since) as { id: number; content_hash: string | null }[];
+    if (!unnamed.length) return 0;
+    const twin = this.db.prepare(
+      'SELECT archetype_id AS id FROM source_decks WHERE content_hash = ? AND archetype_raw IS NOT NULL AND archetype_id IS NOT NULL LIMIT 1',
+    );
+    const ids = new Map(
+      (this.db.prepare('SELECT id, canonical_name AS name FROM archetypes WHERE format = ?').all(format) as { id: number; name: string }[]).map(
+        (a) => [a.name, a.id],
+      ),
+    );
+    // Named reference lists: every named list in the window (not deduped, so twins don't hide them).
+    const named: CandidateList[] = [];
+    for (const r of this.db
+      .prepare(
+        `SELECT s.id, s.url, s.site, a.canonical_name AS archetype FROM source_decks s JOIN archetypes a ON a.id = s.archetype_id
+         WHERE s.format = ? AND s.event_date >= ? AND s.archetype_raw IS NOT NULL`,
+      )
+      .all(format, since) as { id: number; url: string; site: string; archetype: string }[]) {
+      const l: CandidateList = { id: r.id, site: r.site, url: r.url, archetype: r.archetype, eventName: null, eventDate: null, finish: null, main: new Map(), side: new Map() };
+      named.push(l);
+    }
+    const mainOf = this.db.prepare("SELECT card_name AS name, qty FROM source_deck_cards WHERE source_deck_id = ? AND board = 'main'");
+    for (const l of named) for (const c of mainOf.all(l.id) as { name: string; qty: number }[]) l.main.set(c.name, c.qty);
+
+    const upd = this.db.prepare('UPDATE source_decks SET archetype_id = ? WHERE id = ?');
+    let n = 0;
+    tx(this.db, () => {
+      for (const u of unnamed) {
+        let id = u.content_hash ? ((twin.get(u.content_hash) as { id: number } | undefined)?.id ?? null) : null;
+        if (id === null && named.length) {
+          const main = new Map((mainOf.all(u.id) as { name: string; qty: number }[]).map((c) => [c.name, c.qty] as const));
+          const best = classifyDeck(main, named, threshold).archetype;
+          id = best ? (ids.get(best) ?? null) : null;
+        }
+        if (id !== null) {
+          upd.run(id, u.id);
+          n++;
+        }
+      }
+    });
+    return n;
+  }
+
+  /** Marks runs that never finished (app quit, worker killed) as interrupted. Returns how many. */
+  closeAbandonedRuns(at = Date.now()): number {
+    return Number(
+      this.db.prepare("UPDATE sync_runs SET finished_at = ?, error = 'interrupted before finishing' WHERE finished_at IS NULL").run(at).changes,
+    );
+  }
+
+  /** The date range for which every listed deck of `site`/`format` has been fetched, if any. */
+  coverage(site: Site, format: ArchiveFormat): { since: string; until: string } | null {
+    const r = this.db
+      .prepare('SELECT covered_since AS since, covered_until AS until FROM sync_coverage WHERE site = ? AND format = ?')
+      .get(site, format) as { since: string; until: string } | undefined;
+    return r ? { since: r.since, until: r.until } : null;
+  }
+
+  setCoverage(site: Site, format: ArchiveFormat, since: string, until: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO sync_coverage (site, format, covered_since, covered_until) VALUES (?, ?, ?, ?)
+         ON CONFLICT (site, format) DO UPDATE SET covered_since = excluded.covered_since, covered_until = excluded.covered_until`,
+      )
+      .run(site, format, since, until);
   }
 
   lastSuccessfulSync(): number | null {

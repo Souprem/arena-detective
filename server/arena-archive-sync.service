@@ -1,0 +1,19 @@
+[Unit]
+Description=Arena Detective archive sync (scrape decklists, publish snapshot)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=arena-archive
+Group=arena-archive
+Environment=ARENA_ARCHIVE_DATA=/var/lib/arena-archive
+ExecStart=@NODE@ /opt/arena-archive/arena-archive.mjs sync
+# Scraping is slow on purpose (one request every few seconds per site).
+TimeoutStartSec=4h
+Nice=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/arena-archive
+PrivateTmp=true
