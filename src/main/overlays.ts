@@ -48,6 +48,9 @@ export class OverlayManager {
     const bounds = saved?.bounds && this.onScreen(saved.bounds) ? saved.bounds : this.defaultBounds(kind);
     const win = new BrowserWindow({
       ...bounds,
+      // NSPanel on macOS: floats over other apps' fullscreen Spaces and doesn't activate our app
+      // when clicked, so Arena keeps keyboard focus.
+      ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
