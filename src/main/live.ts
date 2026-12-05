@@ -19,6 +19,8 @@ export class LiveAnalysis {
   /** Cached per list id; rebuilt whenever the archive changes (ids can be reused). */
   private prior: (l: CandidateList) => number;
   private libraryTimer: NodeJS.Timeout | null = null;
+  /** The match the overlays may show: in progress at startup, or started since. */
+  private activeMatchId: string | null = null;
 
   constructor(
     private readonly tracker: MatchTracker,
@@ -38,7 +40,16 @@ export class LiveAnalysis {
     if (m && m.endedAt === null) this.emit.opponent(this.opponentView(m));
   }
 
+  /** Call once the log backfill is done: adopts a match that is still in progress. */
+  activate(): void {
+    const m = this.tracker.currentMatch;
+    this.activeMatchId = m && m.endedAt === null ? m.matchId : null;
+    this.emit.library(this.libraryView());
+    this.emit.opponent(this.opponentView());
+  }
+
   handle(e: TrackerEvent): void {
+    if (e.kind === 'matchStarted') this.activeMatchId = e.match.matchId;
     switch (e.kind) {
       case 'gameStarted':
       case 'oppCardSeen':
@@ -70,18 +81,23 @@ export class LiveAnalysis {
     const m = this.tracker.currentMatch;
     const g = this.tracker.currentGame;
     const lib = this.tracker.library();
-    if (!m || !g || !lib) return null;
+    if (!m || !g || !lib || m.matchId !== this.activeMatchId) return null;
     return {
       matchId: m.matchId,
       gameNumber: g.gameNumber,
       librarySize: lib.size,
       discrepancy: lib.discrepancy,
-      ...this.libraryCards(lib.remaining, g.deck, lib.size),
+      ...this.libraryCards(lib.remaining, g.deck, lib.size, g.gameNumber > 1 ? m.games[0]?.deck : undefined),
     };
   }
 
   /** Odds per card name (several printings/grpIds of one card are merged). */
-  private libraryCards(remaining: Map<number, number>, deck: Map<number, number>, size: number): Pick<LibraryView, 'cards' | 'land'> {
+  private libraryCards(
+    remaining: Map<number, number>,
+    deck: Map<number, number>,
+    size: number,
+    game1Deck?: Map<number, number>,
+  ): Pick<LibraryView, 'cards' | 'land' | 'sideboarding'> {
     const byName = new Map<string, { grpId: number; remaining: number; inDeck: number }>();
     for (const [grpId, inDeck] of deck) {
       const name = this.name(grpId);
@@ -96,16 +112,38 @@ export class LiveAnalysis {
       merged.set(e.grpId, e.remaining);
       meta.set(e.grpId, { name, inDeck: e.inDeck });
     }
-    const cards = libraryOdds(merged, size).map((o) => ({ ...o, ...meta.get(o.grpId)!, isLand: !!this.cards.get(o.grpId)?.isLand }));
+    // Sideboarding (games 2+): per-name copy changes relative to the game 1 main deck.
+    const g1ByName = new Map<string, number>();
+    for (const [grpId, n] of game1Deck ?? []) g1ByName.set(this.name(grpId), (g1ByName.get(this.name(grpId)) ?? 0) + n);
+    const sidedIn = (name: string, inDeck: number) => (game1Deck ? Math.max(0, inDeck - (g1ByName.get(name) ?? 0)) : 0);
+    const cards = libraryOdds(merged, size).map((o) => {
+      const m = meta.get(o.grpId)!;
+      return { ...o, ...m, isLand: !!this.cards.get(o.grpId)?.isLand, sidedIn: sidedIn(m.name, m.inDeck) };
+    });
+    let sideboarding: LibraryView['sideboarding'] = null;
+    if (game1Deck) {
+      const ins: Array<{ name: string; qty: number }> = [];
+      const outs: Array<{ name: string; qty: number }> = [];
+      for (const [name, e] of byName) {
+        const d = e.inDeck - (g1ByName.get(name) ?? 0);
+        if (d > 0) ins.push({ name, qty: d });
+      }
+      for (const [name, n] of g1ByName) {
+        const d = n - (byName.get(name)?.inDeck ?? 0);
+        if (d > 0) outs.push({ name, qty: d });
+      }
+      sideboarding = { in: ins, out: outs };
+    }
     const lands = cards.filter((c) => c.isLand).reduce((a, c) => a + c.remaining, 0);
     return {
       cards,
+      sideboarding,
       land: { remaining: lands, next: size ? lands / size : 0, within: [1, 2, 3].map((n) => atLeastOne(size, lands, n)) },
     };
   }
 
   opponentView(m: MatchRecord | null = this.tracker.currentMatch): OpponentView | null {
-    if (!m) return null;
+    if (!m || m.matchId !== this.activeMatchId) return null;
     const fmt = formatForEvent(m.eventId);
     const seenByGame = m.games.map((g) => ({
       gameNumber: g.gameNumber,

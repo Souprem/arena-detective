@@ -18,7 +18,10 @@ export interface LibraryView {
   matchId: string;
   gameNumber: number;
   librarySize: number;
-  cards: Array<{ grpId: number; name: string; remaining: number; next: number; within: number[]; inDeck: number; isLand: boolean }>;
+  /** inDeck = copies in this game's main deck; sidedIn = copies added from the sideboard vs game 1. */
+  cards: Array<{ grpId: number; name: string; remaining: number; next: number; within: number[]; inDeck: number; isLand: boolean; sidedIn: number }>;
+  /** Games 2+: what changed from the game 1 main deck. */
+  sideboarding: { in: Array<{ name: string; qty: number }>; out: Array<{ name: string; qty: number }> } | null;
   /** Odds of drawing any land: next draw, and within 1..3 draws. */
   land: { remaining: number; next: number; within: number[] };
   /** Non-zero when our count disagrees with the game's; the UI may show a warning. */

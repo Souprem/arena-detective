@@ -1,4 +1,4 @@
-import { BrowserWindow, globalShortcut, screen, type Rectangle } from 'electron';
+import { app, BrowserWindow, globalShortcut, screen, type Rectangle } from 'electron';
 import type { Store } from '../core/db/store';
 import type { OverlayKind, OverlayMode } from '../shared/ipc';
 
@@ -7,8 +7,6 @@ const DEFAULT_SIZE: Record<OverlayKind, { width: number; height: number }> = {
   library: { width: 260, height: 520 },
   opponent: { width: 380, height: 560 },
 };
-/** In auto mode, overlays stay up this long after a match ends. */
-const AUTO_HIDE_DELAY_MS = 60_000;
 
 interface OverlayState {
   win: BrowserWindow;
@@ -23,8 +21,7 @@ interface OverlayState {
 export class OverlayManager {
   private overlays = new Map<OverlayKind, OverlayState>();
   private mode: OverlayMode;
-  private inMatch = false;
-  private hideTimer: NodeJS.Timeout | null = null;
+  private arenaInFront = false;
   private clickThrough = false;
 
   constructor(
@@ -40,6 +37,8 @@ export class OverlayManager {
     for (const kind of ['library', 'opponent'] as const) this.overlays.set(kind, this.createOne(kind));
     // ⌥⌘O: let clicks pass through the overlays to Arena (or not).
     globalShortcut.register('CommandOrControl+Alt+O', () => this.toggleClickThrough());
+    // Panels already float over fullscreen Spaces; make sure nothing left us without a Dock icon.
+    void app.dock?.show();
     this.applyVisibility();
   }
 
@@ -68,7 +67,9 @@ export class OverlayManager {
       webPreferences: { preload: this.preload, contextIsolation: true, sandbox: false },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // skipTransformProcessType: Electron otherwise flips the app to a UI-element process to join
+    // fullscreen Spaces, which removes the Dock icon. The NSPanel type covers fullscreen already.
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     this.load(win, kind);
     const state: OverlayState = { win, collapsed: saved?.collapsed ?? false, expandedHeight: saved?.expandedHeight ?? bounds.height };
     let t: NodeJS.Timeout | null = null;
@@ -121,28 +122,14 @@ export class OverlayManager {
     this.onModeChange(mode);
   }
 
-  matchStarted(): void {
-    this.inMatch = true;
-    if (this.hideTimer) clearTimeout(this.hideTimer);
-    this.applyVisibility();
-  }
-
-  matchEnded(): void {
-    if (this.hideTimer) clearTimeout(this.hideTimer);
-    this.hideTimer = setTimeout(() => {
-      this.inMatch = false;
-      this.applyVisibility();
-    }, AUTO_HIDE_DELAY_MS);
-  }
-
-  /** For a match already in progress when the app starts. */
-  setInMatch(v: boolean): void {
-    this.inMatch = v;
+  /** Auto mode follows Arena: visible while Arena is the frontmost app. */
+  setArenaInFront(v: boolean): void {
+    this.arenaInFront = v;
     this.applyVisibility();
   }
 
   private applyVisibility() {
-    const show = this.mode === 'shown' || (this.mode === 'auto' && this.inMatch);
+    const show = this.mode === 'shown' || (this.mode === 'auto' && this.arenaInFront);
     for (const { win } of this.overlays.values()) {
       if (win.isDestroyed()) continue;
       if (show && !win.isVisible()) win.showInactive(); // never steal focus from Arena

@@ -23,6 +23,15 @@ export function LibraryOverlay() {
         <span>in 2 <b>{pct(lib.land.within[1])}%</b></span>
         <span>{lib.land.remaining} left</span>
       </div>
+      {lib.sideboarding && (lib.sideboarding.in.length > 0 || lib.sideboarding.out.length > 0) && (
+        <div className="ov-sec">
+          <div className="label"><span>Sideboarded vs G1</span></div>
+          <div className="sb-diff">
+            {lib.sideboarding.in.map((c) => <span key={'+' + c.name} className="in">+{c.qty} {c.name}</span>)}
+            {lib.sideboarding.out.map((c) => <span key={'-' + c.name} className="out">−{c.qty} {c.name}</span>)}
+          </div>
+        </div>
+      )}
       <Section title="Spells" cards={spells} topNext={topNext} />
       <Section title="Lands" cards={lands} topNext={topNext} />
       {lib.discrepancy !== 0 && <div className="muted" style={{ fontSize: 10 }}>Counts may be off by {Math.abs(lib.discrepancy)}</div>}
@@ -39,6 +48,7 @@ function Section({ title, cards, topNext }: { title: string; cards: LibraryView[
       {cards.map((c) => (
         <div className="ov-row" key={c.grpId}>
           <span className="n">{c.name}</span>
+          {c.sidedIn > 0 && <span className="sb-tag" title={`${c.sidedIn} boarded in`}>SB</span>}
           <Ticks on={c.remaining} total={c.inDeck} />
           <span className={`v ${c.next === topNext ? 'top' : ''}`} style={{ width: 38, textAlign: 'right' }}>{pct(c.next, 1)}%</span>
         </div>

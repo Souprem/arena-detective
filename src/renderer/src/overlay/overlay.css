@@ -32,3 +32,9 @@
 .seen { display: flex; flex-wrap: wrap; gap: 3px; }
 .seen span { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid #2a2a2a; color: var(--text-2); }
 .seen span i { font-style: normal; color: var(--text-3); font-family: var(--font-mono); font-size: 10px; margin-right: 4px; }
+
+.sb-diff { display: flex; flex-wrap: wrap; gap: 3px; font-size: 11px; }
+.sb-diff span { padding: 1px 6px; border-radius: 4px; border: 1px solid #2a2a2a; }
+.sb-diff .in { color: var(--win); border-color: color-mix(in srgb, var(--win) 30%, transparent); }
+.sb-diff .out { color: var(--text-3); text-decoration: line-through; }
+.sb-tag { font: 500 9px var(--font-mono); letter-spacing: .06em; color: var(--win); border: 1px solid color-mix(in srgb, var(--win) 35%, transparent); border-radius: 3px; padding: 0 3px; }

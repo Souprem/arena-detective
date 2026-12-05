@@ -79,5 +79,31 @@ describe('LiveAnalysis over a replayed match', () => {
     expect(first.cards.every((c) => !c.name.startsWith('#'))).toBe(true);
     expect(first.land.next).toBeGreaterThan(0.3);
     expect(first.land.next).toBeLessThan(0.5);
+    expect(first.sideboarding).toBeNull();
+    const g2 = libs.find((l) => l.gameNumber === 2)!;
+    expect(g2.sideboarding).not.toBeNull();
+    expect(g2.sideboarding).toEqual({ in: [], out: [] }); // no changes this match
+  });
+
+  it('reports sideboarding in games 2 and 3', () => {
+    const archive = new ArchiveStore(openDb(':memory:'));
+    const tracker = new MatchTracker({ frontFace: frontFaceResolver(cards) });
+    let last: LibraryView | null = null;
+    const live = new LiveAnalysis(tracker, cards, archive, { opponent: () => {}, library: () => {} });
+    const parser = new LogParser();
+    for (const line of fixtureLines('bo3-explorer-loss.log.gz')) {
+      for (const ev of parser.feed(line)) {
+        for (const te of tracker.handle(ev)) {
+          live.handle(te);
+          if (te.kind === 'boardChanged' && te.game.gameNumber === 3) last = live.libraryView() ?? last;
+        }
+      }
+    }
+    expect(last!.sideboarding).toEqual({
+      in: [{ name: 'Thoughtseize', qty: 4 }],
+      out: expect.arrayContaining([{ name: 'Fatal Push', qty: 2 }, { name: 'Erode', qty: 2 }]),
+    });
+    const ts = last!.cards.find((c) => c.name === 'Thoughtseize');
+    if (ts) expect(ts.sidedIn).toBe(4);
   });
 });

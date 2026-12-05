@@ -8,6 +8,7 @@ import { Store } from '../core/db/store';
 import { labelMyDecks, labelOpponents } from '../core/matching/labelDecks';
 import { arenaAvailabilityPrior } from '../core/matching/arenaPrior';
 import { IPC, type FormatFilter, type OverlayKind, type OverlayMode } from '../shared/ipc';
+import { ArenaWatcher } from './arenaWatcher';
 import { archiveView, deckList, matches, overview } from './dashboard';
 import { LiveAnalysis } from './live';
 import { OverlayManager } from './overlays';
@@ -63,7 +64,11 @@ function relabel(all: boolean) {
   }
 }
 
+app.setName('Arena Detective');
+
 app.whenReady().then(async () => {
+  // Dev runs inside the stock Electron.app; give the Dock our icon. (Packaged builds embed it.)
+  if (process.platform === 'darwin') app.dock?.setIcon(join(import.meta.dirname, '../../assets/icon.png'));
   const overlays = new OverlayManager(store, load, preload, (m) => {
     sendApp(IPC.overlayMode, m);
     overlays.broadcast(IPC.overlayMode, m);
@@ -108,7 +113,6 @@ app.whenReady().then(async () => {
     live.handle(e);
     switch (e.kind) {
       case 'matchStarted':
-        overlays.matchStarted();
         sendApp(IPC.status, pipeline.status());
         break;
       case 'gameStarted':
@@ -116,7 +120,6 @@ app.whenReady().then(async () => {
         sendApp(IPC.status, pipeline.status());
         break;
       case 'matchEnded':
-        overlays.matchEnded();
         // Pipeline has already saved the match; label it from what the opponent revealed.
         labelOpponents(db, archive, { matchId: e.match.matchId, onlyMissing: false, priorFactor: arenaAvailabilityPrior(arenaNames()) });
         sendApp(IPC.status, pipeline.status());
@@ -128,8 +131,10 @@ app.whenReady().then(async () => {
         break;
     }
   });
-  const inMatch = pipeline.status().inMatch !== null;
-  overlays.setInMatch(inMatch);
+  // Overlays only ever show a match that is live now, never one replayed from the log.
+  live.activate();
+  const watcher = new ArenaWatcher((front) => overlays.setArenaInFront(front));
+  watcher.start();
   sendApp(IPC.status, pipeline.status());
   sendApp(IPC.dataChanged);
 
@@ -168,6 +173,7 @@ app.whenReady().then(async () => {
   app.on('before-quit', () => {
     pipeline.stop();
     sync.stop();
+    watcher.stop();
     overlays.destroy();
   });
 });
