@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /compare
+Crawl-delay: 5
+
+User-agent: Googlebot
+Disallow: /compare

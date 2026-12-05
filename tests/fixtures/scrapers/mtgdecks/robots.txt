@@ -1,0 +1,206 @@
+# As a condition of accessing this website, you agree to abide by the following
+# content signals:
+
+# (a)  If a Content-Signal = yes, you may collect content for the corresponding
+#      use.
+# (b)  If a Content-Signal = no, you may not collect content for the
+#      corresponding use.
+# (c)  If the website operator does not include a Content-Signal for a
+#      corresponding use, the website operator neither grants nor restricts
+#      permission via Content-Signal with respect to the corresponding use.
+
+# The content signals and their meanings are:
+
+# search:   building a search index and providing search results (e.g., returning
+#           hyperlinks and short excerpts from your website's contents). Search does not
+#           include providing AI-generated search summaries.
+# ai-input: inputting content into one or more AI models (e.g., retrieval
+#           augmented generation, grounding, or other real-time taking of content for
+#           generative AI search answers).
+# ai-train: training or fine-tuning AI models.
+# use:      how AI systems may consume the content (immediate, reference, or full).
+
+# ANY RESTRICTIONS EXPRESSED VIA CONTENT SIGNALS ARE EXPRESS RESERVATIONS OF
+# RIGHTS UNDER ARTICLE 4 OF THE EUROPEAN UNION DIRECTIVE 2019/790 ON COPYRIGHT
+# AND RELATED RIGHTS IN THE DIGITAL SINGLE MARKET.
+
+# BEGIN Cloudflare Managed content
+
+
+User-agent: *
+Content-Signal: search=yes,ai-train=no,use=reference
+Allow: /
+
+# Training crawlers
+User-agent: Amazonbot
+Disallow: /
+
+User-agent: Applebot-Extended
+Disallow: /
+
+User-agent: Bytespider
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Diffbot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+User-agent: GPTBot
+Disallow: /
+
+User-agent: omgili
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+User-agent: Claude-Web
+Disallow: /
+
+User-agent: cohere-ai
+Disallow: /
+
+User-agent: MistralAI-Training
+Disallow: /
+
+User-agent: meta-externalagent
+Disallow: /
+
+User-agent: GoogleOther
+Disallow: /
+
+User-agent: Baiduspider
+Disallow: /
+
+User-agent: PetalBot
+Disallow: /
+
+User-agent: AwarioSmartBot
+User-agent: AwarioRssBot
+Disallow: /
+
+User-agent: Google-CloudVertexBot
+Disallow: /
+
+User-agent: QualifiedBot
+Disallow: /
+
+User-agent: Cotoyogi
+Disallow: /
+
+User-agent: ICC-Crawler
+Disallow: /
+
+User-agent: atlassian-bot
+Disallow: /
+
+User-agent: FishBot
+Disallow: /
+
+User-agent: BorderxBot
+Disallow: /
+
+User-agent: NavuBot
+Disallow: /
+
+User-agent: SemrushBot-SWA
+Disallow: /
+
+User-agent: WARDBot
+Disallow: /
+
+User-agent: magpie-crawler
+Disallow: /
+
+User-agent: KimiBot
+Disallow: /
+
+User-agent: CitibotSiteCrawler
+Disallow: /
+
+# END Cloudflare Managed Content
+
+Sitemap: https://mtgdecks.net/sitemaps/index.xml
+User-agent: *
+Disallow: /cgi-bin/
+Disallow: /users/
+Disallow: /cards/csv/
+Disallow: */formats/analysis/*
+Disallow: */txt
+Disallow: */iframe
+Disallow: *direction:asc*
+Disallow: *direction:desc*
+Disallow: */decks/similar/*
+Disallow: /decksubmissions/add_by_event/
+User-agent: ChatGPT-User
+Disallow: /
+User-agent: GPTBot
+Disallow: /
+User-agent: anthropic-ai
+Disallow: /
+User-agent: Claude-Webt
+Disallow: /
+User-agent: CCbot
+Disallow: /
+User-agent: FacebookBot
+Disallow: /
+User-agent: PiplBot
+Disallow: /
+User-agent: MTGMeta-Scraper
+Disallow: /
+# User-agent: Google-Extended
+# Disallow: /
+User-agent: ClaudeBot
+Disallow: /
+
+
+#Allow all Ad-related bots
+
+User-agent: AdsBot-Google
+Allow: /
+User-agent: AmazonAdBot
+Allow: /
+User-agent: Bidswitchbot
+Allow: /
+User-agent: CriteoBot
+Allow: /
+User-agent: DoubleVerifyBot
+Allow: /
+User-agent: DVBot
+Allow: /
+User-agent: Grapeshot
+Allow: /
+User-agent: Gumgum
+Allow: /
+User-agent: IAS_admantx
+Allow: /
+User-agent: IAS_crawler
+Allow: /
+User-agent: IAS_wombles
+Allow: /
+User-agent: Leikibot
+Allow: /
+User-agent: Mediapartners-Google
+Allow: /
+User-agent: Opebot-v
+Allow: /
+User-agent: Peer39_crawler
+Allow: /
+User-agent: Proximic
+Allow: /
+User-agent: PubMatic Crawler Bot
+Allow: /
+User-agent: SinceraSyntheticUser
+Allow: /
+User-agent: SlickBot
+Allow: /
+User-agent: TTD-Content
+Allow: /
