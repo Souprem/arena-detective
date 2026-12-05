@@ -1,10 +1,14 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
+import { openDb } from '../core/db/db';
+import { Store } from '../core/db/store';
 import { IPC } from '../shared/ipc';
 import { Pipeline } from './pipeline';
 
 let mainWindow: BrowserWindow | null = null;
-const pipeline = new Pipeline();
+const dbPath = process.env.ARENA_DETECTIVE_DB ?? join(app.getPath('userData'), 'arena-detective.db');
+const store = new Store(openDb(dbPath));
+const pipeline = new Pipeline(store);
 
 function createMainWindow() {
   mainWindow = new BrowserWindow({
@@ -34,6 +38,8 @@ app.whenReady().then(async () => {
   if (process.env.ARENA_DETECTIVE_SMOKE) {
     // Headless-ish smoke check used during development: print status and exit.
     console.log('SMOKE', JSON.stringify(pipeline.status()));
+    const { n } = store.db.prepare('SELECT COUNT(*) AS n FROM matches').get() as { n: number };
+    console.log('SMOKE db', dbPath, 'matches stored:', n);
     const title = await mainWindow?.webContents.executeJavaScript('document.querySelector("h1")?.textContent');
     console.log('SMOKE renderer', title);
     app.quit();
