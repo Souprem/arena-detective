@@ -1,8 +1,10 @@
 import { app, BrowserWindow, globalShortcut, screen, type Display, type Rectangle } from 'electron';
 import type { Store } from '../core/db/store';
-import { IPC, type OverlayKind, type OverlayMode } from '../shared/ipc';
+import { IPC, type OverlayKind, type OverlayMode, type OverlayState as PanelsState } from '../shared/ipc';
 
 const HEADER_HEIGHT = 30;
+/** Edge badge: a small tab flush with each display's left edge, near the bottom. */
+const BADGE = { width: 22, height: 38, fromBottom: 96 };
 const DEFAULT_SIZE: Record<OverlayKind, { width: number; height: number }> = {
   library: { width: 260, height: 560 },
   opponent: { width: 380, height: 620 },
@@ -46,6 +48,8 @@ export class OverlayManager {
   private inMatch = false;
   private clickThrough = false;
   private display: Display | null = null;
+  /** One badge per display, keyed by display id. */
+  private badges = new Map<number, BrowserWindow>();
 
   constructor(
     private readonly store: Store,
@@ -63,7 +67,10 @@ export class OverlayManager {
     globalShortcut.register('CommandOrControl+Alt+O', () => this.toggleClickThrough());
     // Panels already float over fullscreen Spaces; make sure nothing left us without a Dock icon.
     void app.dock?.show();
-    screen.on('display-removed', () => this.placeOn(screen.getPrimaryDisplay()));
+    screen.on('display-removed', () => (this.placeOn(screen.getPrimaryDisplay()), this.syncBadges()));
+    screen.on('display-added', () => this.syncBadges());
+    screen.on('display-metrics-changed', () => this.syncBadges());
+    this.syncBadges();
     this.applyVisibility();
   }
 
@@ -115,6 +122,57 @@ export class OverlayManager {
     };
     win.on('resized', persist);
     return state;
+  }
+
+  /**
+   * Badges show on every display and Space (including fullscreen Arena) whenever overlays
+   * aren't turned off, so you can see the overlay is running; clicking one opens the app.
+   */
+  private syncBadges() {
+    const displays = screen.getAllDisplays();
+    for (const [id, win] of this.badges) {
+      if (!displays.some((d) => d.id === id)) {
+        if (!win.isDestroyed()) win.destroy();
+        this.badges.delete(id);
+      }
+    }
+    for (const d of displays) {
+      const a = d.workArea;
+      const bounds = { x: a.x, y: a.y + a.height - BADGE.height - BADGE.fromBottom, width: BADGE.width, height: BADGE.height };
+      const existing = this.badges.get(d.id);
+      if (existing && !existing.isDestroyed()) {
+        existing.setBounds(bounds);
+        continue;
+      }
+      const win = new BrowserWindow({
+        ...bounds,
+        ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+        frame: false,
+        transparent: true,
+        backgroundColor: '#00000000',
+        hasShadow: false,
+        resizable: false,
+        movable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        show: false,
+        title: 'Arena Detective',
+        webPreferences: { preload: this.preload, contextIsolation: true, sandbox: false },
+      });
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+      this.load(win, 'badge');
+      win.webContents.once('did-finish-load', () => this.applyVisibility());
+      this.badges.set(d.id, win);
+    }
+    this.applyVisibility();
+  }
+
+  state(): PanelsState {
+    return { inMatch: this.inMatch, panelsVisible: this.panelsShown() };
   }
 
   private defaultPlacement(kind: OverlayKind): Placement {
@@ -195,12 +253,24 @@ export class OverlayManager {
     this.applyVisibility();
   }
 
+  private panelsShown(): boolean {
+    return this.mode === 'shown' || (this.mode === 'auto' && this.arenaInFront && this.inMatch);
+  }
+
   private applyVisibility() {
-    const show = this.mode === 'shown' || (this.mode === 'auto' && this.arenaInFront && this.inMatch);
+    const show = this.panelsShown();
     for (const { win } of this.overlays.values()) {
       if (win.isDestroyed()) continue;
       if (show && !win.isVisible()) win.showInactive(); // never steal focus from Arena
       if (!show && win.isVisible()) win.hide();
+    }
+    const badge = this.mode !== 'hidden';
+    const state = this.state();
+    for (const win of this.badges.values()) {
+      if (win.isDestroyed()) continue;
+      if (badge && !win.isVisible()) win.showInactive();
+      if (!badge && win.isVisible()) win.hide();
+      win.webContents.send(IPC.overlayState, state);
     }
   }
 
@@ -209,8 +279,8 @@ export class OverlayManager {
     for (const { win } of this.overlays.values()) win.setIgnoreMouseEvents(this.clickThrough, { forward: true });
   }
 
-  windows(): Array<[OverlayKind, BrowserWindow]> {
-    return [...this.overlays].map(([k, o]) => [k, o.win]);
+  windows(): Array<[string, BrowserWindow]> {
+    return [...[...this.overlays].map(([k, o]) => [k, o.win] as [string, BrowserWindow]), ...[...this.badges.values()].map((w, i) => [`badge${i}`, w] as [string, BrowserWindow])];
   }
 
   broadcast(channel: string, payload: unknown): void {
@@ -220,6 +290,7 @@ export class OverlayManager {
   destroy(): void {
     globalShortcut.unregisterAll();
     for (const { win } of this.overlays.values()) if (!win.isDestroyed()) win.destroy();
+    for (const win of this.badges.values()) if (!win.isDestroyed()) win.destroy();
   }
 
   private readPlacement(kind: OverlayKind): Placement | null {

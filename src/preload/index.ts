@@ -34,6 +34,9 @@ const api: RendererApi = {
   setOverlayCollapsed: (k, c) => invoke(IPC.setOverlayCollapsed, k, c),
   resetOverlayPositions: () => invoke(IPC.resetOverlayPositions),
   onOverlayExpanded: (cb) => subscribe(IPC.overlayExpanded, cb),
+  getOverlayState: () => invoke(IPC.getOverlayState),
+  onOverlayState: (cb) => subscribe(IPC.overlayState, cb),
+  showApp: () => invoke(IPC.showApp),
 };
 
 contextBridge.exposeInMainWorld('api', api);

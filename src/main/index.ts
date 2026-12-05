@@ -114,6 +114,13 @@ app.whenReady().then(async () => {
     if (/^https?:\/\//.test(url)) return shell.openExternal(url);
   });
   ipcMain.handle(IPC.resetOverlayPositions, () => overlays.resetPositions());
+  ipcMain.handle(IPC.getOverlayState, () => overlays.state());
+  ipcMain.handle(IPC.showApp, () => {
+    if (!mainWindow) createMainWindow();
+    if (mainWindow?.isMinimized()) mainWindow.restore();
+    mainWindow?.show();
+    app.focus({ steal: true });
+  });
   ipcMain.handle(IPC.getSyncStatus, () => sync.status());
   ipcMain.handle(IPC.syncNow, () => sync.syncNow());
   ipcMain.handle(IPC.getLibrary, () => live.libraryView());

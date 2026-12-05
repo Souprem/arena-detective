@@ -95,6 +95,12 @@ export interface ArchiveView {
 export type OverlayMode = 'auto' | 'shown' | 'hidden';
 export type OverlayKind = 'library' | 'opponent';
 
+/** For the edge badge: is a match on, and are the panels showing. */
+export interface OverlayState {
+  inMatch: boolean;
+  panelsVisible: boolean;
+}
+
 export interface RendererApi {
   // status
   getStatus(): Promise<LiveStatus>;
@@ -126,6 +132,10 @@ export interface RendererApi {
   setOverlayCollapsed(kind: OverlayKind, collapsed: boolean): Promise<void>;
   resetOverlayPositions(): Promise<void>;
   onOverlayExpanded(cb: () => void): () => void;
+  getOverlayState(): Promise<OverlayState>;
+  onOverlayState(cb: (s: OverlayState) => void): () => void;
+  /** Brings the main app window to the front. */
+  showApp(): Promise<void>;
 }
 
 export const IPC = {
@@ -153,4 +163,7 @@ export const IPC = {
   setOverlayCollapsed: 'overlay:collapse',
   resetOverlayPositions: 'overlay:reset',
   overlayExpanded: 'overlay:expanded',
+  getOverlayState: 'overlay:state:get',
+  overlayState: 'overlay:state:push',
+  showApp: 'app:show',
 } as const;
