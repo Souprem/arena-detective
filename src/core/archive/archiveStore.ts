@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { canonicalCardName } from '../cards/arenaCardDb';
 import { classifyDeck } from '../matching/opponent';
 import { tx, type Db } from '../db/db';
-import { archetypeKey, displayName } from './archetypes';
-import type { ArchiveFormat, DeckCard, RawDeck, Site } from './types';
+import { archetypeKey, displayName, isColorOnlyName } from './archetypes';
+import { legalityLookup, playableLists } from './legality';
+import type { ArchiveFormat, DeckCard, DeckRef, RawDeck, Site } from './types';
 
 /** A scraped list ready for matching. */
 export interface CandidateList {
@@ -40,17 +41,39 @@ export class ArchiveStore {
     return !!this.db.prepare('SELECT 1 FROM source_decks WHERE url = ?').get(url);
   }
 
-  /** Resolves (creating if needed) the archetype id for a raw site name. */
-  archetypeId(format: ArchiveFormat, raw: string | null): number | null {
+  /**
+   * Resolves (creating if needed) the archetype id for a raw site name.
+   * With `exact`, the raw name is already a canonical name (MTGGoldfish's, or one from a server
+   * snapshot) and is kept as written: a new archetype takes it as is, and an existing one whose name
+   * was only generated from the key (displayName) is renamed to it. A name the user chose is kept.
+   */
+  archetypeId(format: ArchiveFormat, raw: string | null, exact = false): number | null {
     if (!raw?.trim()) return null;
     const key = archetypeKey(raw);
     if (!key) return null;
     const hit = this.db
-      .prepare('SELECT archetype_id AS id FROM archetype_aliases WHERE alias = ? AND format = ?')
-      .get(key, format) as { id: number } | undefined;
-    if (hit) return hit.id;
+      .prepare(
+        `SELECT x.archetype_id AS id, a.canonical_name AS name FROM archetype_aliases x JOIN archetypes a ON a.id = x.archetype_id
+         WHERE x.alias = ? AND x.format = ?`,
+      )
+      .get(key, format) as { id: number; name: string } | undefined;
+    if (hit) {
+      const name = raw.trim();
+      if (exact && hit.name !== name && hit.name === displayName(key)) {
+        const taken = this.db.prepare('SELECT id FROM archetypes WHERE format = ? AND canonical_name = ?').get(format, name) as
+          | { id: number }
+          | undefined;
+        if (taken) {
+          this.db.prepare('UPDATE archetype_aliases SET archetype_id = ? WHERE alias = ? AND format = ?').run(taken.id, key, format);
+          this.db.prepare('UPDATE source_decks SET archetype_id = ? WHERE archetype_id = ?').run(taken.id, hit.id);
+          return taken.id;
+        }
+        this.db.prepare('UPDATE archetypes SET canonical_name = ? WHERE id = ?').run(name, hit.id);
+      }
+      return hit.id;
+    }
     return tx(this.db, () => {
-      const name = displayName(key);
+      const name = exact ? raw.trim() : displayName(key);
       this.db.prepare('INSERT OR IGNORE INTO archetypes (format, canonical_name) VALUES (?, ?)').run(format, name);
       const { id } = this.db
         .prepare('SELECT id FROM archetypes WHERE format = ? AND canonical_name = ?')
@@ -85,7 +108,7 @@ export class ArchiveStore {
   }
 
   /** Inserts a scraped deck (replacing any previous copy of the same URL). Returns its id. */
-  saveDeck(d: RawDeck, fetchedAt = Date.now()): number {
+  saveDeck(d: RawDeck, fetchedAt = Date.now(), opts: { exactName?: boolean } = {}): number {
     return tx(this.db, () => {
       this.db.prepare('DELETE FROM source_decks WHERE url = ?').run(d.url);
       const main = mergeCards(d.main);
@@ -96,7 +119,7 @@ export class ArchiveStore {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
-          d.site, d.url, d.format, d.archetypeRaw, this.archetypeId(d.format, d.archetypeRaw), d.eventName, d.eventDate,
+          d.site, d.url, d.format, d.archetypeRaw, this.archetypeId(d.format, d.archetypeRaw, opts.exactName), d.eventName, d.eventDate,
           d.finish, d.player, fetchedAt, dedupeKey(main, side, d.player),
         );
       const id = Number(r.lastInsertRowid);
@@ -115,6 +138,11 @@ export class ArchiveStore {
    * Lists for `format` with event_date >= since (YYYY-MM-DD), newest first. The same MTGO list
    * is mirrored by several sites; copies (same 75, same player, same day) are returned once.
    */
+  /** Like `candidates`, without lists that play a card banned in the format now (see playableLists). */
+  playable(format: ArchiveFormat, since: string): CandidateList[] {
+    return playableLists(this.candidates(format, since), legalityLookup(this.db, format));
+  }
+
   candidates(format: ArchiveFormat, since: string): CandidateList[] {
     const decks = this.db
       .prepare(
@@ -181,6 +209,7 @@ export class ArchiveStore {
 
   /** Deletes decks with events older than `before` (YYYY-MM-DD). Returns rows removed. */
   prune(before: string): number {
+    this.db.prepare('DELETE FROM goldfish_labels WHERE event_date < ?').run(before);
     return Number(this.db.prepare('DELETE FROM source_decks WHERE event_date < ?').run(before).changes);
   }
 
@@ -198,8 +227,11 @@ export class ArchiveStore {
    */
   relabelDecks(): number {
     return tx(this.db, () => {
-      // Lists without a site name (MTGO) are named by labelUnnamed instead.
-      const rows = this.db.prepare('SELECT id, format, archetype_raw, archetype_id FROM source_decks WHERE archetype_raw IS NOT NULL').all() as {
+      // Lists without a site name (MTGO) are named by labelUnnamed instead; lists named after
+      // MTGGoldfish are re-named by applyGoldfishLabels.
+      const rows = this.db
+        .prepare('SELECT id, format, archetype_raw, archetype_id FROM source_decks WHERE archetype_raw IS NOT NULL AND label_source IS NULL')
+        .all() as {
         id: number;
         format: ArchiveFormat;
         archetype_raw: string | null;
@@ -270,6 +302,97 @@ export class ArchiveStore {
     return n;
   }
 
+  /** Stores archetype labels read from MTGGoldfish tournament pages (replacing earlier copies). */
+  saveGoldfishLabels(refs: DeckRef[]): number {
+    const ins = this.db.prepare(
+      `INSERT INTO goldfish_labels (url, format, event_name, event_date, finish, player, player_key, archetype)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (url) DO UPDATE SET format = excluded.format, event_name = excluded.event_name, event_date = excluded.event_date,
+         finish = excluded.finish, player = excluded.player, player_key = excluded.player_key, archetype = excluded.archetype`,
+    );
+    let n = 0;
+    tx(this.db, () => {
+      for (const r of refs) {
+        const name = r.archetypeRaw?.trim();
+        const key = playerKey(r.player);
+        if (!name || !key || !r.eventDate) continue;
+        ins.run(r.url, r.format, r.eventName, r.eventDate, r.finish, r.player, key, name);
+        n++;
+      }
+    });
+    return n;
+  }
+
+  goldfishLabelCount(format: ArchiveFormat, since: string): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM goldfish_labels WHERE format = ? AND event_date >= ?').get(format, since) as { n: number }).n;
+  }
+
+  /**
+   * Names every list in the window after MTGGoldfish's archetypes:
+   * 1. a list from an event Goldfish also covers (MTGO results, mirrored by mtgtop8) takes the name
+   *    Goldfish gave the same player's deck there (same day, or a day apart since sites date events
+   *    in different time zones). Goldfish's bare color names ("BRG", "WU": its "no archetype") don't count;
+   * 2. every other list takes the name of the Goldfish-named lists it most resembles (classifyDeck);
+   * 3. a list that resembles none keeps its site's own name.
+   * Returns how many lists were named from Goldfish (directly or by resemblance).
+   */
+  applyGoldfishLabels(format: ArchiveFormat, since: string, threshold = 0.6): { direct: number; similar: number } {
+    const result = { direct: 0, similar: 0 };
+    const labelRows = this.db
+      .prepare('SELECT event_name AS eventName, event_date AS date, player_key AS player, archetype FROM goldfish_labels WHERE format = ? AND event_date >= ?')
+      .all(format, addDays(since, -1)) as { eventName: string | null; date: string; player: string; archetype: string }[];
+    if (!labelRows.length) return result;
+    const byPlayer = new Map<string, typeof labelRows>();
+    for (const l of labelRows) {
+      if (isColorOnlyName(l.archetype)) continue;
+      const xs = byPlayer.get(l.player) ?? [];
+      xs.push(l);
+      byPlayer.set(l.player, xs);
+    }
+    const decks = this.db
+      .prepare('SELECT id, event_name AS eventName, event_date AS date, player, archetype_raw AS raw, content_hash AS hash FROM source_decks WHERE format = ? AND event_date >= ?')
+      .all(format, since) as { id: number; eventName: string | null; date: string | null; player: string | null; raw: string | null; hash: string | null }[];
+    const upd = this.db.prepare('UPDATE source_decks SET archetype_id = ?, label_source = ? WHERE id = ?');
+    const named = new Map<number, string>();
+    tx(this.db, () => {
+      for (const d of decks) {
+        const name = d.date ? goldfishNameFor(d.eventName, d.date, byPlayer.get(playerKey(d.player)) ?? []) : null;
+        if (name) {
+          upd.run(this.archetypeId(format, name, true), 'goldfish', d.id);
+          named.set(d.id, name);
+          result.direct++;
+        } else {
+          // Back to the site's own name until step 2 says otherwise.
+          upd.run(d.raw ? this.archetypeId(format, d.raw) : null, null, d.id);
+        }
+      }
+      if (!named.size) return;
+      const mainOf = this.db.prepare("SELECT card_name AS name, qty FROM source_deck_cards WHERE source_deck_id = ? AND board = 'main'");
+      const refs: CandidateList[] = [];
+      const byHash = new Map<string, string>();
+      for (const d of decks) {
+        const archetype = named.get(d.id);
+        if (!archetype) continue;
+        if (d.hash) byHash.set(d.hash, archetype);
+        const main = new Map((mainOf.all(d.id) as { name: string; qty: number }[]).map((c) => [c.name, c.qty] as const));
+        refs.push({ id: d.id, site: '', url: '', archetype, eventName: null, eventDate: null, finish: null, main, side: new Map() });
+      }
+      for (const d of decks) {
+        if (named.has(d.id)) continue;
+        let name = d.hash ? (byHash.get(d.hash) ?? null) : null;
+        if (!name) {
+          const main = new Map((mainOf.all(d.id) as { name: string; qty: number }[]).map((c) => [c.name, c.qty] as const));
+          name = classifyDeck(main, refs, threshold).archetype;
+        }
+        if (name) {
+          upd.run(this.archetypeId(format, name, true), 'similar', d.id);
+          result.similar++;
+        }
+      }
+    });
+    return result;
+  }
+
   /** Marks runs that never finished (app quit, worker killed) as interrupted. Returns how many. */
   closeAbandonedRuns(at = Date.now()): number {
     return Number(
@@ -320,14 +443,6 @@ function dedupeKey(main: DeckCard[], side: DeckCard[], player: string | null): s
 }
 
 /** Archetype share of the (deduped) archive for a format, for the Archive page. */
-export function metaShare(lists: CandidateList[]): Array<{ archetype: string; decks: number; share: number }> {
-  const n = new Map<string, number>();
-  for (const l of lists) n.set(l.archetype, (n.get(l.archetype) ?? 0) + 1);
-  return [...n]
-    .map(([archetype, decks]) => ({ archetype, decks, share: decks / Math.max(1, lists.length) }))
-    .sort((a, b) => b.decks - a.decks);
-}
-
 /** Canonicalizes names and merges duplicates (e.g. "A // B" and "A" listed separately). */
 function mergeCards(cards: DeckCard[]): DeckCard[] {
   const m = new Map<string, number>();
@@ -336,4 +451,43 @@ function mergeCards(cards: DeckCard[]): DeckCard[] {
     if (name && c.qty > 0) m.set(name, (m.get(name) ?? 0) + c.qty);
   }
   return [...m].map(([name, qty]) => ({ name, qty }));
+}
+
+/** Player names compared across sites: case and punctuation ignored. */
+export function playerKey(player: string | null | undefined): string {
+  return (player ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+}
+
+const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** The kind of event a name describes, for telling apart one player's events on the same day. */
+export function eventKind(name: string | null | undefined): string | null {
+  const n = (name ?? '').toLowerCase();
+  for (const k of ['league', 'last chance', 'showcase', 'super qualifier', 'qualifier', 'preliminary', 'challenge']) if (n.includes(k)) return k;
+  return null;
+}
+
+/**
+ * Goldfish's name for a player's deck at an event: same-day labels first, else a day either side.
+ * When the player has several labels there, the event kind decides; if the candidates still
+ * disagree, no name is given.
+ */
+export function goldfishNameFor(
+  eventName: string | null,
+  date: string,
+  labels: Array<{ eventName: string | null; date: string; archetype: string }>,
+): string | null {
+  if (!labels.length) return null;
+  const kind = eventKind(eventName);
+  for (const near of [[date], [addDays(date, -1), addDays(date, 1)]]) {
+    let xs = labels.filter((l) => near.includes(l.date));
+    if (!xs.length) continue;
+    if (kind && xs.length > 1) {
+      const same = xs.filter((l) => eventKind(l.eventName) === kind);
+      if (same.length) xs = same;
+    }
+    const names = new Set(xs.map((l) => l.archetype));
+    return names.size === 1 ? [...names][0]! : null;
+  }
+  return null;
 }

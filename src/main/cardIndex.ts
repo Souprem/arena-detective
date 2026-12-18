@@ -4,7 +4,7 @@ import { typeGroup, type TypedCard } from '../shared/cardTypes';
 type Info = Omit<TypedCard, 'name'>;
 
 /**
- * Card name -> type section and mana value, from Arena's card DB. Used to sort decklists,
+ * Card name -> type section, mana value and mana cost, from Arena's card DB. Used to sort decklists,
  * including scraped ones (paper names are matched by canonical name).
  */
 export class CardIndex {
@@ -16,7 +16,7 @@ export class CardIndex {
       const key = canonicalCardName(c.name);
       // Prefer the original over an Alchemy rebalance.
       if (this.byName.has(key) && c.isRebalanced) continue;
-      this.byName.set(key, { group: typeGroup(c.types), cmc: c.cmc });
+      this.byName.set(key, { group: typeGroup(c.types), cmc: c.cmc, mana: c.mana ?? [] });
     }
   }
 

@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { ArchiveView, ServerSyncView, SyncStatusView } from '../../../shared/ipc';
-import { formatLabel, pct, timeAgo } from '../ui/format';
-import { useData } from '../ui/hooks';
+import type { ServerSyncView, SyncStatusView } from '../../../shared/ipc';
+import { formatLabel, timeAgo } from '../ui/format';
 
 const SITE_NAMES: Record<string, string> = { mtgo: 'MTGO', mtgtop8: 'MTGTop8', mtgdecks: 'mtgdecks.net', mtggoldfish: 'MTGGoldfish' };
 
 export function ArchivePage({ sync }: { sync: SyncStatusView | null }) {
-  const a = useData<ArchiveView>(() => window.api.getArchive(), []);
   const server = sync?.server ?? null;
   const busy = !!sync?.running;
   return (
@@ -43,7 +41,7 @@ export function ArchivePage({ sync }: { sync: SyncStatusView | null }) {
                 <tr key={s.site + s.format}>
                   <td>{SITE_NAMES[s.site] ?? s.site}</td>
                   <td className="dim">{formatLabel(s.format)}</td>
-                  <td className="num">{s.lists}</td>
+                  <td className="num">{s.labels !== undefined ? <span className="dim" title="Archetype names only; its lists aren't downloaded">{s.labels} names</span> : s.lists}</td>
                   <td className="num muted">{timeAgo(s.lastRunAt)}</td>
                   <td>{s.error ? <span className="chip loss" title={s.error}>Error</span> : <span className="chip win">OK</span>}</td>
                 </tr>
@@ -76,30 +74,6 @@ export function ArchivePage({ sync }: { sync: SyncStatusView | null }) {
           </table>
         )}
       </section>
-      <div className="row2" style={{ gridTemplateColumns: '1fr 1fr' }}>
-        {a?.formats.map((f) => (
-          <section key={f.format} className="card panel">
-            <div className="panel-head">
-              <span className="label">{formatLabel(f.format)} meta · {f.decks} lists</span>
-            </div>
-            {f.meta.length === 0 ? (
-              <div className="empty">No lists yet</div>
-            ) : (
-              <div style={{ display: 'grid', gap: 7 }}>
-                {f.meta.map((m, i) => (
-                  <div key={m.archetype} style={{ display: 'grid', gridTemplateColumns: '1fr auto 44px', gap: 10, alignItems: 'center' }}>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.archetype}</span>
-                    <span className={`share ${i === 0 ? 'top' : ''}`}>
-                      {Array.from({ length: 20 }, (_, k) => <i key={k} className={k < Math.round(m.share * 40) ? 'on' : ''} />)}
-                    </span>
-                    <span className="mono dim" style={{ textAlign: 'right' }}>{pct(m.share)}%</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        ))}
-      </div>
     </>
   );
 }

@@ -3,6 +3,8 @@ import type { DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss } from '../
 import type { ArchiveDeck } from '../core/archive/archiveStore';
 import type { OpponentAnalysis } from '../core/matching/opponent';
 import type { TypedCard } from './cardTypes';
+import type { ReplayFrame } from '../core/match/replay';
+import type { MetaArchetype, MetaArchetypeDetail, MetaEvents, MetaSource, MetaWindow } from '../core/archive/meta';
 
 export type { DeckStats, MatchRow, MulliganStats, RankPoint, WinLoss };
 
@@ -25,6 +27,9 @@ export interface ListDeck extends Omit<ArchiveDeck, 'main' | 'side'> {
 }
 
 /** Payload for the "my library" overlay. */
+/** Lists the library panel can pop out beside itself. */
+export type FlyoutKind = 'lands' | 'side';
+
 export interface LibraryView {
   matchId: string;
   gameNumber: number;
@@ -34,7 +39,15 @@ export interface LibraryView {
   /** Games 2+: what changed from the game 1 main deck. */
   sideboarding: { in: Array<{ name: string; qty: number }>; out: Array<{ name: string; qty: number }> } | null;
   /** Odds of drawing any land: next draw, and within 1..3 draws. */
-  land: { remaining: number; next: number; within: number[] };
+  land: {
+    remaining: number;
+    next: number;
+    within: number[];
+    /** Per mana color the deck's lands make (WUBRG order); a dual land counts toward each. */
+    colors: Array<{ color: string; remaining: number; next: number; within: number[] }>;
+  };
+  /** My sideboard this game. */
+  side: Array<{ grpId: number; name: string; qty: number } & TypedCard>;
   /** Non-zero when our count disagrees with the game's; the UI may show a warning. */
   discrepancy: number;
 }
@@ -51,6 +64,13 @@ export interface OpponentView {
   watchFor: Array<{ name: string; probability: number; avgCopies: number }>;
   /** Set once one archetype is ≥90% likely: its best-fitting archived list. */
   locked: { archetype: string; probability: number; deck: ListDeck } | null;
+  /** Between games (the sideboarding screen). */
+  sideboarding: boolean;
+  /**
+   * While sideboarding: the leading archetype's sideboard cards across all its archived lists,
+   * most common first (share = fraction of lists running it, avgCopies among those).
+   */
+  sideboardOptions: { archetype: string; lists: number; cards: Array<{ name: string; share: number; avgCopies: number }> } | null;
 }
 
 /** Opponent page in the app: a live or stored match, with every list of the likely archetypes. */
@@ -60,6 +80,24 @@ export interface OpponentDetail extends OpponentView {
   gamesWon: number;
   gamesLost: number;
   startedAt: number | null;
+}
+
+/** A match's step-by-step replay; frames reference cards by grpId, named in `names`. */
+export interface ReplayView {
+  matchId: string;
+  live: boolean;
+  opponentName: string | null;
+  games: Array<{
+    gameNumber: number;
+    outcome: string | null;
+    onPlay: boolean | null;
+    frames: ReplayFrame[];
+    /** Per side: land grpId -> WUBRG colors it can make ('' = colorless). */
+    landColors: Record<'me' | 'opp', Record<number, string>>;
+  }>;
+  names: Record<number, string>;
+  /** grpId -> Arena card types (2 Creature, 1 Artifact, 3 Enchantment, 8 Planeswalker, 14 Battle, 5 Land). */
+  types: Record<number, number[]>;
 }
 
 export interface SyncStatusView {
@@ -80,7 +118,7 @@ export interface ServerSyncView {
   /** When the server built the snapshot (epoch ms). */
   builtAt: number | null;
   lists: number | null;
-  sources: Array<{ site: string; format: string; lists: number; lastRunAt: number | null; error: string | null }>;
+  sources: Array<{ site: string; format: string; lists: number; labels?: number; lastRunAt: number | null; error: string | null }>;
   warnings: string[];
   /** Lists the server dropped for containing cards not legal in their format. */
   excludedIllegal: number;
@@ -111,17 +149,45 @@ export interface DeckListView {
   side: DeckCard[];
 }
 
-export interface ArchiveView {
-  formats: Array<{ format: string; decks: number; meta: Array<{ archetype: string; decks: number; share: number }> }>;
+export type { MetaWindow, MetaSource, MetaArchetype, MetaCard, MetaListRef, MetaEvent, MetaEventEntry } from '../core/archive/meta';
+
+export interface MetaQuery {
+  format: 'standard' | 'pioneer';
+  window: MetaWindow;
+  source: MetaSource;
 }
+
+export interface MetaView extends MetaQuery {
+  lists: number;
+  events: number;
+  archetypes: MetaArchetype[];
+}
+
+export type MetaArchetypeView = MetaArchetypeDetail;
+
+export type MetaEventsView = MetaEvents;
 
 export type OverlayMode = 'auto' | 'shown' | 'hidden';
 export type OverlayKind = 'library' | 'opponent';
+
+/** How overlay card lists are ordered: type sections then mana value, or one list by mana value. */
+export type OverlaySort = 'type' | 'cmc';
+
+/** Overlay display preferences, set on the app's Settings page. */
+export interface OverlayPrefs {
+  sort: OverlaySort;
+  /** Card rows: mana cost above the name (true) or the name above the cost (false). */
+  costOnTop: boolean;
+}
+
+export const DEFAULT_OVERLAY_PREFS: OverlayPrefs = { sort: 'type', costOnTop: true };
 
 /** For the edge badge: is a match on, and are the panels showing. */
 export interface OverlayState {
   inMatch: boolean;
   panelsVisible: boolean;
+  /** The badge sits flush with the screen's left edge (otherwise it floats where it was dragged). */
+  badgeDocked: boolean;
 }
 
 export interface RendererApi {
@@ -135,10 +201,14 @@ export interface RendererApi {
   getMatches(format: FormatFilter): Promise<MatchRow[]>;
   getDeckList(versionId: number): Promise<DeckListView>;
   setArchetypeOverride(deckId: string, archetype: string | null): Promise<void>;
-  getArchive(): Promise<ArchiveView>;
+  getMeta(q: MetaQuery): Promise<MetaView>;
+  getMetaArchetype(q: MetaQuery, archetype: string): Promise<MetaArchetypeView>;
+  getMetaEvents(q: MetaQuery): Promise<MetaEventsView>;
   /** null = the live match, else the most recent match. */
   getOpponentDetail(matchId: string | null): Promise<OpponentDetail | null>;
   getArchiveDeck(id: number): Promise<ListDeck | null>;
+  /** null when the match has no recorded replay. */
+  getReplay(matchId: string): Promise<ReplayView | null>;
   openExternal(url: string): Promise<void>;
   // sync
   getSyncStatus(): Promise<SyncStatusView>;
@@ -155,11 +225,18 @@ export interface RendererApi {
   getOverlayMode(): Promise<OverlayMode>;
   setOverlayMode(mode: OverlayMode): Promise<void>;
   onOverlayMode(cb: (m: OverlayMode) => void): () => void;
+  getOverlayPrefs(): Promise<OverlayPrefs>;
+  setOverlayPrefs(prefs: Partial<OverlayPrefs>): Promise<void>;
+  onOverlayPrefs(cb: (p: OverlayPrefs) => void): () => void;
   /** `contentHeight`: expanded panels shrink to fit their content (up to their set height). */
   setOverlayCollapsed(kind: OverlayKind, collapsed: boolean, contentHeight?: number): Promise<void>;
   resetOverlayPositions(): Promise<void>;
   /** Drag-resize from the panel's own handles (inner edge = width, bottom = height). */
   resizeOverlay(kind: OverlayKind, size: { width?: number; height?: number }): Promise<void>;
+  /** Header drag: move the panel's top-left corner to this screen point. */
+  moveOverlay(kind: OverlayKind, pos: { x: number; y: number }): Promise<void>;
+  /** Badge drag: move the calling badge's top-left corner to this screen point. */
+  moveBadge(pos: { x: number; y: number }): Promise<void>;
   onOverlayExpanded(cb: () => void): () => void;
   getOverlayState(): Promise<OverlayState>;
   onOverlayState(cb: (s: OverlayState) => void): () => void;
@@ -170,8 +247,11 @@ export interface RendererApi {
   /** Overlay panels: cursor position inside the panel (null when outside), polled by the main process. */
   onOverlayCursor(cb: (p: { x: number; y: number } | null) => void): () => void;
   previewReady(name: string): Promise<void>;
+  /** Library panel: pop a list (lands or sideboard) out beside the panel at `top` (panel px), or close it (null). */
+  setFlyout(kind: OverlayKind, f: { which: FlyoutKind; top: number } | null): Promise<void>;
+  /** Flyout window: its list's rendered height, reported whenever it changes. */
+  flyoutHeight(which: FlyoutKind, height: number): Promise<void>;
   /** Brings the main app window to the front. */
-  showApp(): Promise<void>;
 }
 
 export const IPC = {
@@ -182,9 +262,12 @@ export const IPC = {
   getMatches: 'stats:matches',
   getDeckList: 'stats:decklist',
   setArchetypeOverride: 'deck:archetype',
-  getArchive: 'archive:get',
+  getMeta: 'meta:get',
+  getMetaArchetype: 'meta:archetype',
+  getMetaEvents: 'meta:events',
   getOpponentDetail: 'opponent:detail',
   getArchiveDeck: 'archive:deck',
+  getReplay: 'match:replay',
   openExternal: 'shell:open',
   getSyncStatus: 'sync:get',
   syncNow: 'sync:now',
@@ -197,15 +280,21 @@ export const IPC = {
   getOverlayMode: 'overlay:mode:get',
   setOverlayMode: 'overlay:mode:set',
   overlayMode: 'overlay:mode:push',
+  getOverlayPrefs: 'overlay:prefs:get',
+  setOverlayPrefs: 'overlay:prefs:set',
+  overlayPrefs: 'overlay:prefs:push',
   setOverlayCollapsed: 'overlay:collapse',
   resetOverlayPositions: 'overlay:reset',
   resizeOverlay: 'overlay:resize',
+  moveOverlay: 'overlay:move',
+  moveBadge: 'badge:move',
   overlayExpanded: 'overlay:expanded',
   getOverlayState: 'overlay:state:get',
   overlayState: 'overlay:state:push',
-  showApp: 'app:show',
   previewCard: 'preview:hover',
   previewPush: 'preview:card',
   overlayCursor: 'overlay:cursor',
   previewReady: 'preview:ready',
+  setFlyout: 'overlay:flyout',
+  flyoutHeight: 'flyout:height',
 } as const;

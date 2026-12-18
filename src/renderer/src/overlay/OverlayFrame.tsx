@@ -5,7 +5,8 @@ import './overlay.css';
 /**
  * Panel chrome: clicking the header bar opens or minimizes the panel to that bar. `summary`
  * replaces the title in the bar; `startCollapsed` opens it as a bar; `fitContent` makes the
- * open panel only as tall as its content. The main process resizes the window to match.
+ * open panel only as tall as its content; `autoOpen` opens it while true and minimizes it again
+ * afterwards (unless the user toggled it meanwhile). The main process resizes the window to match.
  */
 export function OverlayFrame({
   kind,
@@ -14,6 +15,7 @@ export function OverlayFrame({
   summary,
   startCollapsed = false,
   fitContent = false,
+  autoOpen = false,
   children,
 }: {
   kind: OverlayKind;
@@ -22,6 +24,7 @@ export function OverlayFrame({
   summary?: ReactNode;
   startCollapsed?: boolean;
   fitContent?: boolean;
+  autoOpen?: boolean;
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(startCollapsed);
@@ -46,12 +49,58 @@ export function OverlayFrame({
     window.api.setOverlayCollapsed(kind, false, needed());
     return () => ro.disconnect();
   });
+  // Auto-open (e.g. sideboarding); minimize again afterwards if it was us that opened it.
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (autoOpen && collapsed) {
+      autoOpened.current = true;
+      set(false);
+    } else if (!autoOpen && autoOpened.current) {
+      autoOpened.current = false;
+      if (!collapsed) set(true);
+    }
+  }, [autoOpen]);
   // "Reset positions" in the app puts panels back in their starting state.
   useEffect(() => window.api.onOverlayExpanded(() => setCollapsed(startCollapsed)), [startCollapsed]);
+  const docked = useDocked(kind);
+
+  // Header: a click opens/minimizes; a vertical drag (past a few px) moves the panel up or down.
+  // Panels stay pinned to their screen edge, so horizontal motion is ignored.
+  const onHeadDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const start = { x: e.screenX, y: e.screenY, wx: window.screenX, wy: window.screenY };
+    let dragging = false;
+    let frame = 0;
+    const move = (ev: PointerEvent) => {
+      const dy = ev.screenY - start.y;
+      if (!dragging && Math.abs(dy) < 4) return;
+      if (!dragging) {
+        dragging = true;
+        document.body.classList.add('dragging');
+      }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => window.api.moveOverlay(kind, { x: start.wx, y: start.wy + dy }));
+    };
+    const end = (ev: Event) => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', end);
+      el.removeEventListener('lostpointercapture', end);
+      document.body.classList.remove('dragging');
+      if (!dragging && ev.type === 'pointerup') {
+        autoOpened.current = false;
+        set(!collapsed);
+      }
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('lostpointercapture', end);
+  };
 
   return (
-    <div ref={rootRef} className={`ov ov-${kind} ${collapsed ? 'collapsed' : ''}`}>
-      <div className="ov-head" onClick={() => set(!collapsed)} title={collapsed ? 'Open' : 'Minimize'}>
+    <div ref={rootRef} className={`ov ov-${kind} ${collapsed ? 'collapsed' : ''} ${docked ? 'docked' : ''}`}>
+      <div className="ov-head" onPointerDown={onHeadDown} title={collapsed ? 'Click to open · drag up/down to move' : 'Click to minimize · drag up/down to move'}>
         {summary ?? (
           <span className="label">
             {title}
@@ -66,6 +115,21 @@ export function OverlayFrame({
       <div className="rz-arrow" />
     </div>
   );
+}
+
+/** Whether the panel sits flush against its anchor edge (library: left, opponent: right). */
+function useDocked(kind: OverlayKind): boolean {
+  const check = () => {
+    const s = window.screen as Screen & { availLeft?: number };
+    const left = s.availLeft ?? 0;
+    return kind === 'library' ? window.screenX <= left + 1 : window.screenX + window.innerWidth >= left + s.availWidth - 1;
+  };
+  const [docked, setDocked] = useState(true);
+  useEffect(() => {
+    const t = setInterval(() => setDocked(check()), 250);
+    return () => clearInterval(t);
+  }, [kind]);
+  return docked;
 }
 
 /**

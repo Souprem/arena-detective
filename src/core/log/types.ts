@@ -35,6 +35,27 @@ export interface GreGameObject {
   ownerSeatId: number;
   controllerSeatId?: number;
   isFacedown?: boolean;
+  isTapped?: boolean;
+  hasSummoningSickness?: boolean;
+  attackState?: string;
+  blockState?: string;
+  cardTypes?: string[];
+  power?: { value?: number };
+  toughness?: { value?: number };
+  damage?: number;
+  color?: string[];
+  attackInfo?: { targetId?: number };
+  blockInfo?: { attackerIds?: number[] };
+  /** Abilities and tokens: the card they come from. */
+  objectSourceGrpId?: number;
+}
+
+export interface GreAnnotation {
+  id?: number;
+  affectorId?: number;
+  affectedIds?: number[];
+  type?: string[];
+  details?: Array<{ key: string; valueInt32?: number[]; valueString?: string[] }>;
 }
 
 export interface GreZone {
@@ -75,10 +96,12 @@ export interface GreGameState {
   gameStateId?: number;
   gameInfo?: GreGameInfo;
   players?: GrePlayer[];
-  turnInfo?: { turnNumber?: number; activePlayer?: number; phase?: string };
+  turnInfo?: { turnNumber?: number; activePlayer?: number; phase?: string; step?: string };
   zones?: GreZone[];
   gameObjects?: GreGameObject[];
   diffDeletedInstanceIds?: number[];
+  annotations?: GreAnnotation[];
+  persistentAnnotations?: GreAnnotation[];
 }
 
 export interface GreMessage {

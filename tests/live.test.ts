@@ -20,7 +20,7 @@ const cards = new Map<number, ArenaCard>(
     Number(id),
     (() => {
       const isLand = /^(Plains|Island|Swamp|Mountain|Forest)$|Shrine|Pathway|Courtyard|Caves|Outpost|City|Mire/.test(c.name);
-      return { grpId: Number(id), name: c.name, set: '', isToken: false, isRebalanced: false, rebalancedFrom: null, frontFace: c.frontFace, isLand, types: isLand ? [5] : [], cmc: 0 };
+      return { grpId: Number(id), name: c.name, set: '', isToken: false, isRebalanced: false, rebalancedFrom: null, frontFace: c.frontFace, isLand, types: isLand ? [5] : [], cmc: 0, produces: ({ Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' } as Record<string, string>)[c.name] ?? (isLand ? '' : undefined) };
     })(),
   ]),
 );
@@ -60,11 +60,30 @@ describe('LiveAnalysis over a replayed match', () => {
     };
 
     const parser = new LogParser();
+    let betweenGames: OpponentView | null = null;
     for (const line of fixtureLines('bo3-explorer-win.log.gz')) {
-      for (const ev of parser.feed(line)) for (const te of tracker.handle(ev)) live.handle(te);
+      for (const ev of parser.feed(line)) {
+        for (const te of tracker.handle(ev)) {
+          live.handle(te);
+          if (te.kind === 'gameEnded' && te.game.gameNumber === 1) betweenGames = live.opponentView();
+        }
+      }
     }
 
+    // Sideboarding after game 1: the archetype's sideboard cards across its lists.
+    expect(betweenGames!.sideboarding).toBe(true);
+    expect(betweenGames!.sideboardOptions).toEqual({
+      archetype: 'Golgari Explorer',
+      lists: 1,
+      cards: [
+        { name: 'Coveted Prize', share: 1, avgCopies: 2 },
+        { name: 'Leyline of the Void', share: 1, avgCopies: 2 },
+      ],
+    });
+
     const last = opp.at(-1)!;
+    expect(last.sideboarding).toBe(false);
+    expect(last.sideboardOptions).toBeNull();
     expect(last.format).toBe('pioneer');
     expect(last.gameNumber).toBe(2);
     expect(last.analysis.archetypes[0]).toMatchObject({ archetype: 'Golgari Explorer' });
@@ -83,6 +102,13 @@ describe('LiveAnalysis over a replayed match', () => {
     expect(first.land.next).toBeGreaterThan(0.3);
     expect(first.land.next).toBeLessThan(0.5);
     expect(first.sideboarding).toBeNull();
+    expect(first.land.colors.length).toBeGreaterThan(0);
+    for (const c of first.land.colors) {
+      expect(c.remaining).toBeLessThanOrEqual(first.land.remaining);
+      expect(c.within[1]).toBeGreaterThanOrEqual(c.next);
+    }
+    expect(first.side.reduce((a, c) => a + c.qty, 0)).toBe(15);
+    expect(first.side.every((c) => !c.name.startsWith('#'))).toBe(true);
     const g2 = libs.find((l) => l.gameNumber === 2)!;
     expect(g2.sideboarding).not.toBeNull();
     expect(g2.sideboarding).toEqual({ in: [], out: [] }); // no changes this match
@@ -108,5 +134,28 @@ describe('LiveAnalysis over a replayed match', () => {
     });
     const ts = last!.cards.find((c) => c.name === 'Thoughtseize');
     if (ts) expect(ts.sidedIn).toBe(4);
+  });
+
+  it('shows land color odds only for colors the deck spells use', () => {
+    // Orzhov deck: give a spell each a W and a B cost, and let Godless Shrine also make G (off-color).
+    const byName = (n: string) => [...cards.values()].filter((c) => c.name === n);
+    const withCosts = new Map([...cards].map(([id, c]) => [id, { ...c }]));
+    for (const c of byName('Lunarch Veteran')) withCosts.get(c.grpId)!.mana = ['W'];
+    for (const c of byName('Fatal Push')) withCosts.get(c.grpId)!.mana = ['B'];
+    for (const c of byName('Godless Shrine')) withCosts.get(c.grpId)!.produces = 'WBG';
+    const archive = new ArchiveStore(openDb(':memory:'));
+    const tracker = new MatchTracker({ frontFace: frontFaceResolver(withCosts) });
+    let lib: LibraryView | null = null;
+    const live = new LiveAnalysis(tracker, withCosts, archive, { opponent: () => {}, library: () => {} });
+    const parser = new LogParser();
+    for (const line of fixtureLines('bo3-explorer-win.log.gz')) {
+      for (const ev of parser.feed(line)) {
+        for (const te of tracker.handle(ev)) {
+          live.handle(te);
+          if (te.kind === 'boardChanged' && te.game.gameNumber === 1) lib = live.libraryView() ?? lib;
+        }
+      }
+    }
+    expect(lib!.land.colors.map((c) => c.color)).toEqual(['W', 'B']);
   });
 });

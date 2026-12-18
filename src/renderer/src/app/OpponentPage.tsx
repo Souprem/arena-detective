@@ -2,8 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ListDeck, OpponentDetail } from '../../../shared/ipc';
 import { CardName } from '../ui/CardPreview';
 import { DeckList, SideList } from '../ui/DeckList';
+import { archiveDeckInfo } from '../ui/ArchiveDeck';
+import { DeckView } from '../ui/VisualDeck';
 import { clock, formatLabel, pct } from '../ui/format';
+import { Segmented } from '../ui/Cells';
 import { useData } from '../ui/hooks';
+import { ReplayPanel } from './ReplayPanel';
 
 const BASICS = /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/;
 const SITE_NAMES: Record<string, string> = { mtgo: 'MTGO', mtgtop8: 'MTGTop8', mtgdecks: 'mtgdecks.net', mtggoldfish: 'MTGGoldfish' };
@@ -22,6 +26,7 @@ export function OpponentPage({ matchId, onLatest }: { matchId: string | null; on
 
   const [arch, setArch] = useState<string | null>(null);
   const [listId, setListId] = useState<number | null>(null);
+  const [tab, setTab] = useState<'analysis' | 'replay'>('analysis');
   useEffect(() => {
     setArch(null);
     setListId(null);
@@ -55,10 +60,15 @@ export function OpponentPage({ matchId, onLatest }: { matchId: string | null; on
             {!d.live && d.startedAt ? ` · ${clock(d.startedAt)}` : ''}
           </span>
         </div>
-        {matchId && <button className="btn" onClick={onLatest}>Back to latest</button>}
+        <div className="opp-head-actions">
+          <Segmented value={tab} options={[['analysis', 'Analysis'], ['replay', 'Replay']]} onChange={setTab} />
+          {matchId && <button className="btn" onClick={onLatest}>Back to latest</button>}
+        </div>
       </section>
 
-      {a.candidates === 0 ? (
+      {tab === 'replay' ? (
+        <ReplayPanel matchId={d.matchId} tick={tick} opponentName={d.opponentName} />
+      ) : a.candidates === 0 ? (
         <section className="card"><div className="empty"><b>No {formatLabel(d.format)} lists in the archive</b>Run a sync from the Archive page.</div></section>
       ) : (
         <div className="opp-grid">
@@ -117,7 +127,7 @@ export function OpponentPage({ matchId, onLatest }: { matchId: string | null; on
         </div>
       )}
 
-      <div className="opp-grid bottom">
+      {tab === 'analysis' && <div className="opp-grid bottom">
         <section className="card panel">
           <div className="panel-head"><span className="label">Cards seen</span></div>
           {d.seenByGame.every((g) => !g.cards.length) && <div className="muted small">Nothing revealed yet.</div>}
@@ -136,7 +146,7 @@ export function OpponentPage({ matchId, onLatest }: { matchId: string | null; on
         </section>
         <CardOdds title="Likely in their deck" cards={a.priorOnly ? [] : a.likelyUnseen} empty="Shows once they reveal a card." />
         <CardOdds title="Likely sideboard" cards={a.likelySideboard} empty="Shows from game 2." />
-      </div>
+      </div>}
     </>
   );
 }
@@ -179,19 +189,29 @@ function ListDetail({ id, seen }: { id: number; seen: Set<string> }) {
           {SITE_NAMES[deck.site] ?? deck.site} ↗
         </a>
       </div>
-      <div className="muted small" style={{ marginBottom: 10 }}>
-        {[deck.player, deck.eventName, deck.finish, deck.eventDate].filter(Boolean).join(' · ')}
-      </div>
-      <div className="label" style={{ marginBottom: 8 }}>Main · {count(deck.main)}</div>
-      <div className="deck-cols">
-        <DeckList cards={deck.main} highlight={seen} title={(g, n) => <div className="group-label">{g} <span>{n}</span></div>} />
-      </div>
-      {deck.side.length > 0 && (
-        <>
-          <div className="label" style={{ margin: '14px 0 6px' }}>Sideboard · {count(deck.side)}</div>
-          <SideList cards={deck.side} highlight={seen} className="deck-rows two" />
-        </>
-      )}
+      <DeckView
+        main={deck.main}
+        side={deck.side}
+        info={archiveDeckInfo(deck)}
+        highlight={seen}
+        text={
+          <>
+            <div className="muted small" style={{ marginBottom: 10 }}>
+              {[deck.player, deck.eventName, deck.finish, deck.eventDate].filter(Boolean).join(' · ')}
+            </div>
+            <div className="label" style={{ marginBottom: 8 }}>Main · {count(deck.main)}</div>
+            <div className="deck-cols">
+              <DeckList cards={deck.main} highlight={seen} title={(g, n) => <div className="group-label">{g} <span>{n}</span></div>} />
+            </div>
+            {deck.side.length > 0 && (
+              <>
+                <div className="label" style={{ margin: '14px 0 6px' }}>Sideboard · {count(deck.side)}</div>
+                <SideList cards={deck.side} highlight={seen} className="deck-rows two" />
+              </>
+            )}
+          </>
+        }
+      />
       {missing.length > 0 && (
         <div className="muted small" style={{ marginTop: 12 }}>
           Seen but not in this list: <span className="dim">{missing.join(', ')}</span>

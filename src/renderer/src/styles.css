@@ -25,8 +25,9 @@
   --warning: #e0b04a;
 
   --data-empty: #2a2a2a;
-  --hud: rgba(10, 10, 10, 0.42);
-  --hud-hover: rgba(10, 10, 10, 0.82);
+  /* Matches the library panel: its 0.6 panel + 0.5 rows stack to ~rgb(22) at 80%. */
+  --hud: rgba(22, 22, 22, 0.8);
+  --hud-hover: var(--hud);
 
   --radius-sm: 6px;
   --radius-md: 8px;

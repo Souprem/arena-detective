@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { tx } from '../db/db';
 import type { ArchiveStore } from './archiveStore';
-import { illegalCards, type Legality } from './legality';
+import { bannedCards, illegalCards, type Legality } from './legality';
 import { ARCHIVE_WINDOW_DAYS } from './sync';
 import type { ArchiveFormat, Site } from './types';
 
@@ -37,6 +37,12 @@ export interface Snapshot {
   /** Oldest event date included (YYYY-MM-DD). */
   windowStart: string;
   formats: Partial<Record<ArchiveFormat, SnapshotList[]>>;
+  /**
+   * Cards banned in each format now that appear in its lists. Those lists are kept (tournament
+   * history) and the app leaves them out of opponent matching and metagame shares. Optional so
+   * snapshots stay readable by apps from before it existed.
+   */
+  banned?: Partial<Record<ArchiveFormat, string[]>>;
 }
 
 export interface SourceStatus {
@@ -44,6 +50,8 @@ export interface SourceStatus {
   format: string;
   /** Lists from this source in the snapshot. */
   lists: number;
+  /** MTGGoldfish only: archetype labels read in the window (it supplies names, not lists). */
+  labels?: number;
   lastRunAt: number | null;
   error: string | null;
 }
@@ -59,7 +67,7 @@ export interface Manifest {
   builtAt: number;
   windowStart: string;
   lists: Partial<Record<ArchiveFormat, number>>;
-  /** Lists dropped because they contained cards not legal in their format. */
+  /** Lists dropped because they contained cards never legal in their format (banned cards don't count). */
   excludedIllegal: Partial<Record<ArchiveFormat, number>>;
   sources: SourceStatus[];
   warnings: string[];
@@ -69,7 +77,8 @@ const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /**
  * Builds a snapshot of the last ARCHIVE_WINDOW_DAYS from the store (lists deduped across sites),
- * dropping lists with cards known to be illegal in their format when `legality` is given.
+ * dropping lists with cards never legal in their format when `legality` is given, and noting the
+ * cards banned now.
  */
 export function buildSnapshot(
   store: ArchiveStore,
@@ -84,11 +93,14 @@ export function buildSnapshot(
     const lookup = opts.legality?.(format);
     let excluded = 0;
     const lists: SnapshotList[] = [];
+    const banned = new Set<string>();
     for (const l of store.candidates(format, windowStart)) {
-      if (lookup && illegalCards([...l.main.keys(), ...l.side.keys()], lookup).length) {
+      const cards = [...l.main.keys(), ...l.side.keys()];
+      if (lookup && illegalCards(cards, lookup).length) {
         excluded++;
         continue;
       }
+      if (lookup) for (const c of bannedCards(cards, lookup)) banned.add(c);
       const byName = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
       lists.push({
         site: l.site as Site,
@@ -106,6 +118,7 @@ export function buildSnapshot(
     lists.sort((a, b) => (b.eventDate ?? '').localeCompare(a.eventDate ?? '') || a.url.localeCompare(b.url));
     snapshot.formats[format] = lists;
     excludedIllegal[format] = excluded;
+    if (banned.size) (snapshot.banned ??= {})[format] = [...banned].sort();
   }
   return { snapshot, excludedIllegal };
 }
@@ -137,11 +150,19 @@ export function parseManifest(text: string): Manifest {
  * Replaces every stored list with the snapshot's, in one transaction (all or nothing).
  * Archetype names go through the normal name resolution, so the user's own aliases still apply.
  * Coverage is cleared: if the app later scrapes on its own, it lists the full window again.
+ * The snapshot's banned cards replace the app's: they are all it keeps in `card_legality`.
  */
 export function importSnapshot(store: ArchiveStore, snapshot: Snapshot, fetchedAt = Date.now()): number {
   let n = 0;
   tx(store.db, () => {
-    store.db.exec('DELETE FROM source_decks; DELETE FROM sync_coverage;');
+    store.db.exec('DELETE FROM source_decks; DELETE FROM sync_coverage; DELETE FROM card_legality;');
+    const ban = store.db.prepare(
+      `INSERT INTO card_legality (name, standard, pioneer, fetched_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (name) DO UPDATE SET standard = COALESCE(excluded.standard, standard), pioneer = COALESCE(excluded.pioneer, pioneer)`,
+    );
+    for (const [format, names] of Object.entries(snapshot.banned ?? {}) as [ArchiveFormat, string[]][]) {
+      for (const n of names ?? []) ban.run(n, format === 'standard' ? 'banned' : null, format === 'pioneer' ? 'banned' : null, fetchedAt);
+    }
     for (const [format, lists] of Object.entries(snapshot.formats) as [ArchiveFormat, SnapshotList[]][]) {
       for (const l of lists ?? []) {
         if (!l.main?.length) continue;
@@ -159,6 +180,8 @@ export function importSnapshot(store: ArchiveStore, snapshot: Snapshot, fetchedA
             side: l.side.map(([name, qty]) => ({ name, qty })),
           },
           fetchedAt,
+          // Names in a snapshot are the server's canonical (MTGGoldfish) names: keep them as written.
+          { exactName: true },
         );
         n++;
       }

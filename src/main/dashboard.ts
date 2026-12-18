@@ -1,11 +1,13 @@
-import { metaShare, type ArchiveStore } from '../core/archive/archiveStore';
+import type { ArchiveStore } from '../core/archive/archiveStore';
 import { ARCHIVE_WINDOW_DAYS } from '../core/archive/sync';
 import type { ArenaCard } from '../core/cards/arenaCardDb';
 import type { Db } from '../core/db/db';
 import { deckStats, formatStats, listMatches, mulliganStats, playDrawStats, rankHistory, rankScore, type StatsFilter } from '../core/db/stats';
 import type { CardQty } from '../core/log/types';
 import type { CardIndex } from './cardIndex';
-import type { ArchiveView, DeckListView, FormatFilter, OverviewData } from '../shared/ipc';
+import type { DeckListView, FormatFilter, MetaArchetypeView, MetaEventsView, MetaQuery, MetaView, OverviewData } from '../shared/ipc';
+import { metaArchetype, metaEvents, metaSummary } from '../core/archive/meta';
+import type { ArchiveFormat } from '../core/archive/types';
 
 const filterFor = (f: FormatFilter): StatsFilter => (f === 'all' ? {} : { format: f });
 
@@ -52,12 +54,24 @@ export function deckList(db: Db, cards: Map<number, ArenaCard>, index: CardIndex
   return { versionId, main: named(r?.main_json), side: named(r?.side_json) };
 }
 
-export function archiveView(archive: ArchiveStore): ArchiveView {
-  const since = new Date(Date.now() - ARCHIVE_WINDOW_DAYS * 86400_000).toISOString().slice(0, 10);
-  return {
-    formats: (['standard', 'pioneer'] as const).map((format) => {
-      const lists = archive.candidates(format, since);
-      return { format, decks: lists.length, meta: metaShare(lists).slice(0, 15) };
-    }),
-  };
+const metaSince = (now: number) => new Date(now - ARCHIVE_WINDOW_DAYS * 86400_000).toISOString().slice(0, 10);
+const metaFormat = (f: string): ArchiveFormat => (f === 'pioneer' ? 'pioneer' : 'standard');
+
+export function metaView(archive: ArchiveStore, index: CardIndex, q: MetaQuery): MetaView {
+  const now = Date.now();
+  const all = archive.playable(metaFormat(q.format), metaSince(now));
+  return { ...q, ...metaSummary(all, q.window, q.source, (n) => index.info(n), now) };
+}
+
+export function metaArchetypeView(archive: ArchiveStore, index: CardIndex, q: MetaQuery, name: string): MetaArchetypeView {
+  const now = Date.now();
+  const all = archive.playable(metaFormat(q.format), metaSince(now));
+  return metaArchetype(all, q.window, q.source, String(name), (n) => index.info(n), { now });
+}
+
+export function metaEventsView(archive: ArchiveStore, index: CardIndex, q: MetaQuery): MetaEventsView {
+  const now = Date.now();
+  // Tournament history keeps lists from before a ban; shares and archetype detail use playable ones.
+  const all = archive.candidates(metaFormat(q.format), metaSince(now));
+  return metaEvents(all, q.window, q.source, (n) => index.info(n), now);
 }

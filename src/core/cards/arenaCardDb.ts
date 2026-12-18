@@ -19,6 +19,15 @@ export interface ArenaCard {
   types: number[];
   /** Mana value of the front face (X counts as 0). */
   cmc: number;
+  /** Front face mana cost as symbols, e.g. ["2", "G", "G/W"]. Empty for lands. */
+  mana?: string[];
+  /**
+   * Lands only: colors of mana it can produce, as WUBRG letters (e.g. "UB"). "*" means it
+   * fetches a basic land of your choice (resolved against the deck's basics).
+   */
+  produces?: string;
+  /** Colors this face alone makes. Differs from `produces` for a Pathway's front, which also counts its back. */
+  faceProduces?: string;
 }
 
 /** `Enums` row for CardType Land in Arena's card DB. */
@@ -57,7 +66,7 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
                 c.ExpansionCode AS setCode, c.IsToken AS isToken, c.IsRebalanced AS isRebalanced,
                 c.RebalancedCardGrpId AS rebalancedFrom,
                 c.IsPrimaryCard AS isPrimary, c.LinkedFaceGrpIds AS linkedFaces, c.Types AS types,
-                c.OldSchoolManaText AS mana
+                c.OldSchoolManaText AS mana, c.Subtypes AS subtypes, c.AbilityIds AS abilities
          FROM Cards c`,
       )
       .all() as Array<{
@@ -71,11 +80,21 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
       linkedFaces: string | null;
       types: string | null;
       mana: string | null;
+      subtypes: string | null;
+      abilities: string | null;
     }>;
+    const loc = db.prepare('SELECT Loc FROM Localizations_enUS WHERE LocId = ? LIMIT 1');
+    const abilityText = (abilities: string | null): string[] =>
+      String(abilities ?? '')
+        .split(',')
+        .map((a) => Number(a.split(':')[1]))
+        .filter((id) => id > 0)
+        .map((id) => (loc.get(id) as { Loc: string } | undefined)?.Loc ?? '');
     const primary = new Set(rows.filter((r) => r.isPrimary).map((r) => r.grpId));
     const out = new Map<number, ArenaCard>();
     for (const r of rows) {
       if (!r.name) continue;
+      const isLand = String(r.types ?? '').split(',').includes(CARD_TYPE_LAND);
       out.set(r.grpId, {
         grpId: r.grpId,
         name: stripMarkup(r.name),
@@ -84,10 +103,20 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
         isRebalanced: !!r.isRebalanced,
         rebalancedFrom: r.isRebalanced && r.rebalancedFrom ? r.rebalancedFrom : null,
         frontFace: r.isPrimary ? null : primaryLinkedFace(r.linkedFaces, primary),
-        isLand: String(r.types ?? '').split(',').includes(CARD_TYPE_LAND),
+        isLand,
         types: String(r.types ?? '').split(',').filter(Boolean).map(Number),
         cmc: manaValue(r.mana),
+        mana: manaSymbols(r.mana),
+        ...(isLand && { produces: landColors(String(r.subtypes ?? '').split(',').map(Number), abilityText(r.abilities)) }),
       });
+    }
+    // Pathways: the back face is a land you can play instead, so the front makes its colors too.
+    for (const c of out.values()) {
+      const front = c.frontFace !== null ? out.get(c.frontFace) : undefined;
+      if (front?.isLand && c.produces && front.produces !== '*') {
+        front.faceProduces ??= front.produces;
+        front.produces = WUBRG.split('').filter((x) => (front.produces ?? '').includes(x) || c.produces!.includes(x)).join('');
+      }
     }
     return out;
   } finally {
@@ -95,7 +124,41 @@ export function loadArenaCards(dbPath: string): Map<number, ArenaCard> {
   }
 }
 
+/** Arena `SubType` enum values of the basic land types. */
+const BASIC_SUBTYPES: Record<number, string> = { 54: 'W', 43: 'U', 69: 'B', 49: 'R', 29: 'G' };
+const BASIC_NAMES: Record<string, string> = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G' };
+const WUBRG = 'WUBRG';
+
+/**
+ * Colors of mana a land can make, from its basic land types and ability text:
+ * "Add {oU} or {oB}", "mana of any color", "choose a basic land type", fetches like
+ * "Search your library for a Mountain or Plains card". "*" = fetches any basic land.
+ */
+export function landColors(subtypes: number[], texts: string[]): string {
+  const c = new Set<string>();
+  for (const t of subtypes) if (BASIC_SUBTYPES[t]) c.add(BASIC_SUBTYPES[t]!);
+  let fetchesBasic = false;
+  for (const text of texts) {
+    if (/mana of any (one )?(color|type)|any combination of colors|choose a (color|basic land type)/i.test(text)) WUBRG.split('').forEach((x) => c.add(x));
+    for (const add of text.matchAll(/Add ([^.:]*)/g)) for (const m of add[1]!.matchAll(/\{o([WUBRG]+)\}/g)) m[1]!.split('').forEach((x) => c.add(x));
+    const search = /Search your library for (an? )?(.*?) card/i.exec(text);
+    if (search) {
+      const what = search[2]!.toLowerCase();
+      const named = Object.entries(BASIC_NAMES).filter(([n]) => what.includes(n));
+      if (named.length) named.forEach(([, x]) => c.add(x));
+      else if (/basic land/.test(what)) fetchesBasic = true;
+    }
+  }
+  if (c.size === 0 && fetchesBasic) return '*';
+  return WUBRG.split('').filter((x) => c.has(x)).join('');
+}
+
 /** Mana value from Arena's mana text, e.g. "o2oUoU" = 4, "oXoR" = 1. */
+/** Arena's mana text ("o1o(G/W)oG") as symbols: ["1", "G/W", "G"]. */
+export function manaSymbols(text: string | null): string[] {
+  return text ? text.split('o').filter(Boolean).map((s) => s.replace(/[()]/g, '')) : [];
+}
+
 export function manaValue(text: string | null): number {
   if (!text) return 0;
   let n = 0;

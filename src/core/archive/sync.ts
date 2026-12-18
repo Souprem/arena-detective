@@ -1,5 +1,11 @@
 import type { ArchiveStore } from './archiveStore';
-import type { ArchiveFormat, Scraper } from './types';
+import type { ArchiveFormat, Listing, Scraper } from './types';
+
+/** Lists archetype labels without fetching decks (MTGGoldfish's tournament pages). */
+export interface LabelSource {
+  readonly site: 'mtggoldfish';
+  listRecent(format: ArchiveFormat, since: string): Promise<Listing>;
+}
 
 export const ARCHIVE_WINDOW_DAYS = 30;
 /** Decks are kept a little longer than the matching window, then pruned. */
@@ -62,6 +68,8 @@ export async function syncArchive(
     signal?: AbortSignal;
     /** Cap per site/format, mainly for tests and sample runs. A capped run does not advance coverage. */
     maxDecks?: number;
+    /** Where archetype names come from (MTGGoldfish). Labels already stored are applied either way. */
+    labels?: LabelSource;
   } = {},
 ): Promise<SyncResult> {
   const now = opts.now ?? Date.now();
@@ -131,9 +139,47 @@ export async function syncArchive(
       }
     }),
   );
-  for (const format of formats) store.labelUnnamed(format, windowStart);
+  if (opts.labels && !opts.signal?.aborted) await syncLabels(store, opts.labels, formats, windowStart, today, result, opts.onProgress);
+  for (const format of formats) {
+    store.applyGoldfishLabels(format, windowStart);
+    store.labelUnnamed(format, windowStart);
+  }
   store.prune(isoDay(now - RETAIN_DAYS * DAY_MS));
   return result;
+}
+
+/** Lists recent archetype labels (same coverage rules as deck listings) and stores them. */
+async function syncLabels(
+  store: ArchiveStore,
+  source: LabelSource,
+  formats: ArchiveFormat[],
+  windowStart: string,
+  today: string,
+  result: SyncResult,
+  onProgress?: (p: SyncProgress) => void,
+): Promise<void> {
+  for (const format of formats) {
+    const run = store.startRun(source.site, format, Date.now());
+    const report = (p: Omit<SyncProgress, 'site' | 'format'>) => onProgress?.({ site: source.site, format, ...p });
+    try {
+      report({ phase: 'listing', done: 0, total: 0 });
+      const coverage = store.coverage(source.site, format);
+      const start = listingStart(coverage, windowStart);
+      const listing = await source.listRecent(format, start.since);
+      if (!listing.refs.length) throw new Error(`no archetype labels listed since ${start.since} (page layout changed?)`);
+      const n = store.saveGoldfishLabels(listing.refs);
+      for (const w of listing.warnings ?? []) result.warnings.push({ site: source.site, format, warning: w });
+      const error = listing.complete ? null : `listing stopped before ${start.since}`;
+      if (!error && !listing.warnings?.length) store.setCoverage(source.site, format, start.incremental && coverage ? coverage.since : start.since, today);
+      store.finishRun(run, n, error, Date.now());
+      if (error) result.errors.push({ site: source.site, format, error });
+      report({ phase: 'done', done: n, total: n });
+    } catch (e) {
+      store.finishRun(run, 0, errMsg(e), Date.now());
+      result.errors.push({ site: source.site, format, error: errMsg(e) });
+      report({ phase: 'error', done: 0, total: 0, error: errMsg(e) });
+    }
+  }
 }
 
 /** True when the daily background sync is due. */

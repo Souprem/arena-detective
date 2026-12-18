@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { OverlayKind } from '../../../shared/ipc';
 
@@ -11,13 +11,16 @@ const EVENT = 'card-hover';
 const emit = (h: Hover) => window.dispatchEvent(new CustomEvent<Hover>(EVENT, { detail: h }));
 
 export const cardImageUrl = (name: string) => `card-img://card/${encodeURIComponent(name)}`;
+/** Just the card's art (Scryfall art crop), for list thumbnails. */
+export const cardArtUrl = (name: string) => `card-img://art/${encodeURIComponent(name)}`;
 
 /** In overlay panels hover comes from the main process's cursor polling, not DOM mouse events. */
 let cursorDriven = false;
 
-export function CardName({ name, children, className }: { name: string; children?: ReactNode; className?: string }) {
+export function CardName({ name, children, className, style }: { name: string; children?: ReactNode; className?: string; style?: CSSProperties }) {
   return (
     <span
+      style={style}
       className={`card-name ${className ?? ''}`}
       data-card={name}
       onMouseEnter={(e) => !cursorDriven && emit({ name, rect: e.currentTarget.getBoundingClientRect() })}
@@ -83,6 +86,9 @@ function useHover(onChange: (h: Hover) => void) {
   }, []);
 }
 
+/** Fired by the cursor bridge with the hovered `[data-flyout]` row's kind, or null. */
+export const FLYOUT_HOVER_EVENT = 'overlay-flyout-hover';
+
 /** In an overlay panel: hovered cards show in the preview window beside the panel, not on top of it. */
 export function OverlayPreviewBridge({ kind }: { kind: OverlayKind }) {
   useHover((h) => window.api.previewCard(kind, h && { name: h.name, top: h.rect.top, height: h.rect.height }));
@@ -90,6 +96,7 @@ export function OverlayPreviewBridge({ kind }: { kind: OverlayKind }) {
     cursorDriven = true;
     let current: Element | null = null;
     let headHot: Element | null = null;
+    let fly: string | null = null;
     return window.api.onOverlayCursor((p) => {
       const el = p ? document.elementFromPoint(p.x, p.y) : null;
       // Header hover highlight (CSS :hover isn't reliable either).
@@ -113,6 +120,12 @@ export function OverlayPreviewBridge({ kind }: { kind: OverlayKind }) {
           arrow.style.top = `${p.y}px`;
           arrow.classList.add('on');
         } else arrow.classList.remove('on');
+      }
+      // Rows that pop a list out beside the panel open while hovered.
+      const nextFly = el?.closest('[data-flyout]')?.getAttribute('data-flyout') ?? null;
+      if (nextFly !== fly) {
+        fly = nextFly;
+        window.dispatchEvent(new CustomEvent(FLYOUT_HOVER_EVENT, { detail: fly }));
       }
       const card = el?.closest('[data-card]') ?? null;
       if (card === current) return;

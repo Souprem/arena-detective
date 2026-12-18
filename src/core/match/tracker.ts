@@ -9,6 +9,7 @@ import type {
   MatchRoomState,
   RankInfo,
 } from '../log/types';
+import { ReplayRecorder, type ReplayFrame } from './replay';
 
 export type GameOutcome = 'win' | 'loss' | 'draw';
 
@@ -23,8 +24,12 @@ export interface GameRecord {
   turns: number;
   /** grpId -> count for the deck I played this game (main deck only). */
   deck: Map<number, number>;
+  /** grpId -> count for my sideboard this game. */
+  side: Map<number, number>;
   /** Opponent grpIds revealed this game -> turn first seen. */
   oppSeen: Map<number, number>;
+  /** Board snapshot after each action, for the replay viewer. */
+  replay: ReplayFrame[];
   startedAt: number | null;
   endedAt: number | null;
 }
@@ -72,6 +77,7 @@ interface LiveGame {
   record: GameRecord;
   zones: Map<number, GreZone>;
   objects: Map<number, GreGameObject>;
+  recorder: ReplayRecorder;
   ended: boolean;
 }
 
@@ -97,8 +103,13 @@ export class MatchTracker {
   private lastJoinedEvent: string | null = null;
   private match: MatchRecord | null = null;
   private game: LiveGame | null = null;
-  private connectDeck: number[] | null = null;
-  private nextGameDeck: number[] | null = null;
+  private connectDeck: { main: number[]; side: number[] } | null = null;
+  /**
+   * The latest ConnectResp, kept until a game state follows it. Bot matches log ConnectResp before
+   * the match room event, so startMatch picks it up from here.
+   */
+  private pendingConnect: { deck: { main: number[]; side: number[] } | null; seat: number | null } | null = null;
+  private nextGameDeck: { main: number[]; side: number[] } | null = null;
   private lastTs: number | null = null;
 
   get currentMatch(): MatchRecord | null {
@@ -107,6 +118,12 @@ export class MatchTracker {
 
   get currentGame(): GameRecord | null {
     return this.game?.record ?? null;
+  }
+
+  /** A game of the current match is over and the next hasn't started (the sideboarding screen). */
+  get betweenGames(): boolean {
+    const m = this.match;
+    return !!m && m.outcome === null && m.endedAt === null && !!this.game?.ended;
   }
 
   handle(ev: LogEvent): TrackerEvent[] {
@@ -130,7 +147,7 @@ export class MatchTracker {
       case 'matchRoom':
         return this.onMatchRoom(ev.room);
       case 'clientDeckSubmit':
-        this.nextGameDeck = ev.deckCards;
+        this.nextGameDeck = { main: ev.deckCards, side: ev.sideboardCards };
         return [];
       case 'gre':
         return ev.messages.flatMap((m) => this.onGre(m));
@@ -186,7 +203,12 @@ export class MatchTracker {
       endedAt: null,
     };
     this.game = null;
-    this.connectDeck = null;
+    this.connectDeck = this.pendingConnect?.deck ?? null;
+    if (this.pendingConnect?.seat != null) {
+      this.match.mySeat = this.pendingConnect.seat;
+      this.match.myTeam = this.pendingConnect.seat;
+    }
+    this.pendingConnect = null;
     this.nextGameDeck = null;
     out.push({ kind: 'matchStarted', match: this.match });
     return out;
@@ -208,15 +230,21 @@ export class MatchTracker {
   }
 
   private onGre(msg: GreMessage): TrackerEvent[] {
-    if (!this.match) return [];
     if (msg.type === 'GREMessageType_ConnectResp') {
-      if (this.match.mySeat === null && msg.systemSeatIds?.length) {
-        this.match.mySeat = msg.systemSeatIds[0]!;
-        this.match.myTeam ??= this.match.mySeat;
+      const dm = msg.connectResp?.deckMessage;
+      const deck = dm?.deckCards ? { main: dm.deckCards, side: dm.sideboardCards ?? [] } : null;
+      const seat = msg.systemSeatIds?.[0] ?? null;
+      this.pendingConnect = { deck, seat };
+      if (!this.match) return [];
+      if (this.match.mySeat === null && seat !== null) {
+        this.match.mySeat = seat;
+        this.match.myTeam ??= seat;
       }
-      this.connectDeck = msg.connectResp?.deckMessage?.deckCards ?? null;
+      this.connectDeck = deck;
       return [];
     }
+    if (msg.gameStateMessage) this.pendingConnect = null;
+    if (!this.match) return [];
     if (msg.gameStateMessage) return this.onGameState(msg.gameStateMessage);
     return [];
   }
@@ -264,6 +292,8 @@ export class MatchTracker {
       }
     }
 
+    g.recorder.apply(gs, g.zones, g.objects);
+
     for (const id of newOpp) {
       g.record.oppSeen.set(id, g.record.turns);
       out.push({ kind: 'oppCardSeen', match: m, game: g.record, grpId: id, turn: g.record.turns });
@@ -298,13 +328,17 @@ export class MatchTracker {
       outcome: null,
       reason: null,
       turns: 0,
-      deck: countIds(deckCards),
+      deck: countIds(deckCards.main),
+      side: countIds(deckCards.side),
       oppSeen: new Map(),
+      replay: [],
       startedAt: this.lastTs,
       endedAt: null,
     };
     m.games.push(record);
-    this.game = { record, zones: new Map(), objects: new Map(), ended: false };
+    const recorder = new ReplayRecorder(() => m.mySeat);
+    record.replay = recorder.frames;
+    this.game = { record, zones: new Map(), objects: new Map(), recorder, ended: false };
     return { kind: 'gameStarted', match: m, game: record };
   }
 
@@ -361,6 +395,7 @@ function countIds(ids: number[]): Map<number, number> {
   return m;
 }
 
-function deckToGrpIds(deck: DeckList | null): number[] {
-  return deck ? deck.main.flatMap((c) => Array<number>(c.qty).fill(c.grpId)) : [];
+function deckToGrpIds(deck: DeckList | null): { main: number[]; side: number[] } {
+  const ids = (cs: DeckList['main']) => cs.flatMap((c) => Array<number>(c.qty).fill(c.grpId));
+  return { main: deck ? ids(deck.main) : [], side: deck ? ids(deck.side) : [] };
 }

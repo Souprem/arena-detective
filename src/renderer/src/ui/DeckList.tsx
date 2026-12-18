@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { groupByType, TYPE_GROUPS } from '../../../shared/cardTypes';
 import type { DeckCard } from '../../../shared/ipc';
+import { ManaCost } from '../overlay/ManaCost';
 import { CardName } from './CardPreview';
 
 /**
@@ -30,6 +31,7 @@ export function DeckList({
                 <div key={c.name} className={highlight?.has(c.name) ? 'hit' : ''}>
                   <span className="q">{c.qty}</span>
                   <CardName name={c.name} />
+                  <ManaCost mana={c.mana} />
                 </div>
               ))}
             </div>
@@ -50,6 +52,7 @@ export function SideList({ cards, highlight, className = 'deck-rows' }: { cards:
         <div key={c.name} className={highlight?.has(c.name) ? 'hit' : ''}>
           <span className="q">{c.qty}</span>
           <CardName name={c.name} />
+          <ManaCost mana={c.mana} />
         </div>
       ))}
     </div>

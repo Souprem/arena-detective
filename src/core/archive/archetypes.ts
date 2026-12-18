@@ -95,3 +95,12 @@ export function displayName(key: string): string {
   }
   return out.join(' ');
 }
+
+/**
+ * True for a name that is only colors ("BRG", "WU", "Mono-Red", "Dimir"): MTGGoldfish's name for a
+ * deck it couldn't place in an archetype, so not an archetype of its own.
+ */
+export function isColorOnlyName(raw: string): boolean {
+  const key = archetypeKey(raw);
+  return /^(mono )?[WUBRG]{1,5}$/.test(key) || key === '4c' || key === 'fivecolor';
+}

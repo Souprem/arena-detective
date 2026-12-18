@@ -3,7 +3,8 @@
  * downloads. Bundled into one file (`npm run build:server` → dist/server/arena-archive.mjs) that
  * needs only Node 22.13+ (for the built-in node:sqlite).
  *
- *   node arena-archive.mjs sync  [--data DIR] [--public DIR] [--site S ...] [--format F ...]
+ *   node arena-archive.mjs sync  [--data DIR] [--public DIR] [--site S ...] [--format F ...] [--no-labels]
+ *        (archetype names come from MTGGoldfish's tournament pages unless --no-labels)
  *   node arena-archive.mjs build [--data DIR] [--public DIR]          (snapshot only, no scraping)
  *   node arena-archive.mjs serve [--public DIR] [--host H] [--port P]
  *   node arena-archive.mjs status [--data DIR]
@@ -17,7 +18,7 @@ import { join } from 'node:path';
 import { ArchiveStore } from '../core/archive/archiveStore';
 import { PoliteFetcher } from '../core/archive/http';
 import { legalityLookup, refreshLegality } from '../core/archive/legality';
-import { DEFAULT_SITES, SITES, createScraper } from '../core/archive/scrapers';
+import { DEFAULT_SITES, MtgGoldfishScraper, SITES, createScraper } from '../core/archive/scrapers';
 import { MANIFEST_FILE, SNAPSHOT_FILE, buildSnapshot, encodeSnapshot, type Manifest } from '../core/archive/snapshot';
 import { ARCHIVE_WINDOW_DAYS, syncArchive, type SyncResult } from '../core/archive/sync';
 import type { ArchiveFormat, Site } from '../core/archive/types';
@@ -104,11 +105,12 @@ async function publish(store: ArchiveStore, pub: string, sync: SyncResult | null
   // Sources this server uses, plus any others that still have lists in the window.
   const sources = store
     .syncStatus()
-    .filter((s) => sites.includes(s.site) || counts.has(`${s.site} ${s.format}`))
+    .filter((s) => sites.includes(s.site) || s.site === 'mtggoldfish' || counts.has(`${s.site} ${s.format}`))
     .map((s) => ({
     site: s.site,
     format: s.format,
     lists: counts.get(`${s.site} ${s.format}`) ?? 0,
+    ...(s.site === 'mtggoldfish' && { labels: store.goldfishLabelCount(s.format as ArchiveFormat, snapshot.windowStart) }),
     lastRunAt: s.finishedAt,
     error: s.error,
   }));
@@ -160,6 +162,8 @@ async function cmdSync(a: ReturnType<typeof parseArgs>) {
     log(`sync: ${sites.join(', ')} × ${formats.join(', ')}`);
     const result = await syncArchive(store, sites.map((s) => createScraper(s, fetcher)), {
       formats,
+      // Archetype names: MTGGoldfish's tournament pages (labels only; its deck pages are never fetched).
+      labels: a.one('no-labels') ? undefined : new MtgGoldfishScraper(fetcher),
       signal: ctl.signal,
       onProgress: (p) => {
         if (p.phase !== 'fetching') log(`[${p.site} ${p.format}] ${p.phase}${p.error ? `: ${p.error}` : ''}`);

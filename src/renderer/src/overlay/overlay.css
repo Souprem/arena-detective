@@ -34,17 +34,10 @@
 .seg { height: 3px; border-radius: 2px; background: #2a2a2a; overflow: hidden; margin: 1px 0 3px; }
 .seg i { display: block; height: 100%; background: var(--accent); transition: width 300ms var(--ease); }
 .ov-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.land-line { display: flex; justify-content: space-between; font: 11px var(--font-mono); color: var(--text-2); padding: 6px 8px; border: 1px solid #262626; border-radius: 6px; }
-.land-line b { color: var(--text); font-weight: 500; }
 .seen { display: flex; flex-wrap: wrap; gap: 3px; }
 .seen span { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid #2a2a2a; color: var(--text-2); }
 .seen span i { font-style: normal; color: var(--text-3); font-family: var(--font-mono); font-size: 10px; margin-right: 4px; }
 
-.sb-diff { display: flex; flex-wrap: wrap; gap: 3px; font-size: 11px; }
-.sb-diff span { padding: 1px 6px; border-radius: 4px; border: 1px solid #2a2a2a; }
-.sb-diff .in { color: var(--win); border-color: color-mix(in srgb, var(--win) 30%, transparent); }
-.sb-diff .out { color: var(--text-3); text-decoration: line-through; }
-.sb-tag { font: 500 9px var(--font-mono); letter-spacing: .06em; color: var(--win); border: 1px solid color-mix(in srgb, var(--win) 35%, transparent); border-radius: 3px; padding: 0 3px; }
 
 .ov-row .q { width: 14px; flex: none; font: 11px var(--font-mono); color: var(--text-3); }
 .ov-row.hit .n, .ov-row.hit .q { color: var(--accent); }
@@ -56,18 +49,21 @@
 .ov-side div { display: flex; gap: 7px; height: 20px; align-items: center; white-space: nowrap; overflow: hidden; }
 .ov-side .q { width: 14px; flex: none; font: 11px var(--font-mono); color: var(--text-3); }
 .ov-side div.hit, .ov-side div.hit .q { color: var(--accent); }
+.ov-sbopts { padding-bottom: 8px; border-bottom: 1px solid #222; }
 /* Flush against the screen edge: square on that side. */
-.ov-library { border-left: 0; border-radius: 0 10px 10px 0; }
-.ov-opponent { border-right: 0; border-radius: 10px 0 0 10px; }
+.ov-library.docked { border-left: 0; border-radius: 0 10px 10px 0; }
+.ov-opponent.docked { border-right: 0; border-radius: 10px 0 0 10px; }
+body.dragging, body.dragging * { user-select: none; cursor: grabbing !important; }
 
 /* Edge badge */
 .edge-badge {
   width: 100vw; height: 100vh; display: grid; place-items: center; padding-right: 2px;
   background: rgba(10, 10, 10, 0.55); border: 1px solid rgba(255, 255, 255, 0.1); border-left: 0;
-  border-radius: 0 8px 8px 0; opacity: 0.75; cursor: pointer;
+  border-radius: 0 8px 8px 0; opacity: 0.75; cursor: grab;
   transition: opacity 150ms var(--ease), background 150ms var(--ease);
 }
 .edge-badge:hover { opacity: 1; background: rgba(10, 10, 10, 0.85); }
+.edge-badge.floating { border-left: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding-right: 0; }
 .edge-badge .brand-mark {
   width: 10px; height: 10px; border-radius: 3px; background: var(--accent);
   box-shadow: inset 0 0 0 2px #0a0a0a, 0 0 0 1px var(--accent);
@@ -101,3 +97,84 @@
 }
 .rz-arrow.on { display: block; }
 body.resizing, body.resizing * { user-select: none; }
+
+/* ---- Library panel: translucent, edge-to-edge rows, grouped by type ---- */
+/* .lib-list: the opponent's locked decklist, drawn with the same rows. */
+.ov-library, .lib-list {
+  /* Rows sit on the panel background, so their alphas stack (~80% over the board). */
+  --lib-bg: rgba(10, 10, 10, 0.6); --lib-row: rgba(30, 30, 30, 0.5); --lib-sec: rgba(0, 0, 0, 0.25); --lib-hot: rgba(70, 70, 70, 0.55);
+  /* Row color edge per card color (M = multicolor, C = colorless) */
+  --mt-W: #e6dcb0; --mt-U: #3f86c9; --mt-B: #8a7a90; --mt-R: #d0573c; --mt-G: #3f9a5c; --mt-M: #d1aa3c; --mt-C: #8c8c8c;
+  background: var(--lib-bg); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); font-size: 12px;
+}
+.ov-library:hover { background: var(--lib-bg); }
+.ov-library .mana, .ov-library .thumb { text-shadow: none; }
+.ov-library .ov-head { height: 24px; padding: 0 4px 0 8px; font-size: 11px; border-bottom: 0; }
+.ov-library .ov-head .label { color: var(--text); font-weight: 600; gap: 6px; align-items: baseline; }
+.ov-library .ov-head .label b { font: 400 10.5px var(--font-mono); color: var(--text-2); }
+.ov-library .ov-body { padding: 0; gap: 1px; grid-template-columns: minmax(0, 1fr); }
+.lib-list { display: grid; gap: 1px; grid-template-columns: minmax(0, 1fr); margin: 0 -9px -9px; background: none; }
+.lib-list:first-child { margin-top: -6px; }
+.lib-row.hit .name, .lib-row.hit .q { color: var(--accent); }
+
+.lib-sec {
+  height: 17px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px;
+  background: var(--lib-sec); font: 600 9.5px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-3);
+}
+.lib-row {
+  height: 30px; display: flex; align-items: center; gap: 5px; padding-right: 5px;
+  background: var(--lib-row); white-space: nowrap;
+}
+.lib-row.hot { background: var(--lib-hot); }
+.lib-row.out { opacity: .35; }
+.lib-row .thumb {
+  flex: none; width: 26px; align-self: stretch; background: #222 center 30% / cover no-repeat;
+  box-shadow: inset 2px 0 0 var(--tint);
+}
+/* Cost on top, name under it (the cost line collapses for lands). */
+.lib-row .main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+.lib-row .main .mana { font-size: 7.5px; }
+.name-top .lib-row .main { flex-direction: column-reverse; }
+.lib-row .name { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+/* Count on top, draw odds under it. */
+.lib-row .nums { flex: none; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; line-height: 1.15; }
+.lib-row .q { font: 600 12px var(--font-mono); text-align: right; font-variant-numeric: tabular-nums; }
+.lib-row .q s { text-decoration: none; font-weight: 400; font-size: 10px; color: var(--text-3); }
+.lib-row .p { font: 9.5px var(--font-mono); color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
+
+.lib-util {
+  height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; width: 100%;
+  background: var(--lib-row); white-space: nowrap; text-align: left; color: var(--text);
+}
+.lib-util.pop { cursor: default; }
+.lib-util.pop.open { background: var(--lib-hot); }
+.lib-util.pop .lbl { flex: none; }
+.lib-util.pop .chev { flex: none; font-size: 9px; color: var(--text-3); transition: transform 150ms var(--ease); }
+.lib-util.pop.open { box-shadow: inset 2px 0 0 var(--accent); }
+.lib-util.pop.open .chev { transform: rotate(180deg); color: var(--text); }
+.lib-util .sb-in { color: var(--win); }
+.lib-util .sb-out { color: var(--text-3); }
+
+/* List (lands / sideboard) popped out beside the panel (own window, sized by the main process) */
+/* Sized by its content (not 100vh like the panels): its height is reported to size the window. */
+.ov-library.lib-fly { height: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; align-content: start; border-radius: 8px; }
+.lib-util .ic { width: 14px; flex: none; text-align: center; font-size: 11px; color: var(--text-3); }
+.lib-util .lbl { font-weight: 500; }
+button.lib-util .lbl { flex: 1; }
+.lib-util .sub { flex: 1; display: flex; gap: 6px; font: 10px var(--font-mono); color: var(--text-3); }
+.lib-util .sub .ms { font-size: 7.5px; margin-right: 3px; vertical-align: 0.5px; }
+.lib-util .v { font: 600 11.5px var(--font-mono); font-variant-numeric: tabular-nums; }
+.lib-util .v i { font-style: normal; font-weight: 400; font-size: 10px; color: var(--text-3); margin-left: 4px; }
+.lib-note { padding: 4px 8px; font-size: 10px; color: var(--text-3); background: var(--lib-row); }
+
+.sb-tag { flex: none; font: 600 8.5px var(--font-mono); color: var(--win); border: 1px solid color-mix(in srgb, var(--win) 45%, transparent); border-radius: 2px; padding: 0 2px; }
+.sb-diff { display: flex; flex-wrap: wrap; gap: 3px; padding: 5px 6px; background: var(--lib-row); font-size: 11px; }
+.sb-diff span { padding: 0 5px; border-radius: 3px; border: 1px solid #2a2a2a; }
+.sb-diff .in { color: var(--win); border-color: color-mix(in srgb, var(--win) 30%, transparent); }
+.sb-diff .out { color: var(--text-3); text-decoration: line-through; }
+
+/* Mana symbols (mana-font): ~11px circles in rows */
+.mana { flex: none; display: inline-flex; gap: 1px; font-size: 8.5px; }
+.mana .ms-cost, .lib-util .ms-cost { box-shadow: 0 1px 1px rgba(0, 0, 0, 0.7); }
+
+.ov-side .mana { margin-left: auto; padding-right: 2px; }

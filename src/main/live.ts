@@ -14,6 +14,11 @@ import { CardIndex } from './cardIndex';
 const DETAIL_LISTS = 300;
 /** Above this archetype probability the overlay switches from odds to the decklist. */
 const LOCK_PROBABILITY = 0.9;
+/** Sideboard options: at most this many cards, each run by at least this share of the lists. */
+const SIDEBOARD_OPTIONS = 12;
+const SIDEBOARD_MIN_SHARE = 0.1;
+/** Wait this long after a game ends before showing sideboarding (a Bo1 match ends right after). */
+const SIDEBOARD_DELAY_MS = 1500;
 
 /**
  * Turns tracker events into overlay payloads: my library odds and the opponent analysis.
@@ -25,6 +30,7 @@ export class LiveAnalysis {
   /** Cached per list id; rebuilt whenever the archive changes (ids can be reused). */
   private prior: (l: CandidateList) => number;
   private libraryTimer: NodeJS.Timeout | null = null;
+  private sideboardTimer: NodeJS.Timeout | null = null;
   /** The match the overlays may show: in progress at startup, or started since. */
   private activeMatchId: string | null = null;
   private deckCache = new Map<number, ListDeck | null>();
@@ -81,8 +87,16 @@ export class LiveAnalysis {
       case 'boardChanged':
         this.scheduleLibrary();
         break;
+      case 'gameEnded':
+        if (this.sideboardTimer) clearTimeout(this.sideboardTimer);
+        this.sideboardTimer = setTimeout(() => {
+          this.sideboardTimer = null;
+          if (this.tracker.betweenGames) this.emit.opponent(this.opponentView());
+        }, SIDEBOARD_DELAY_MS);
+        break;
       case 'matchEnded':
-        // Keep the final state visible; the next matchStarted clears it.
+        // Keep the final state visible (minus sideboarding); the next matchStarted clears it.
+        this.emit.opponent(this.opponentView(e.match));
         break;
       case 'matchStarted':
         this.emit.library(null);
@@ -110,7 +124,38 @@ export class LiveAnalysis {
       librarySize: lib.size,
       discrepancy: lib.discrepancy,
       ...this.libraryCards(lib.remaining, g.deck, lib.size, g.gameNumber > 1 ? m.games[0]?.deck : undefined),
+      side: this.sideboard(g.side),
     };
+  }
+
+  /** Sideboard cards merged by name. */
+  private sideboard(side: Map<number, number>): LibraryView['side'] {
+    const byName = new Map<string, { grpId: number; qty: number }>();
+    for (const [grpId, qty] of side) {
+      const name = this.name(grpId);
+      const e = byName.get(name) ?? { grpId, qty: 0 };
+      e.qty += qty;
+      byName.set(name, e);
+    }
+    return [...byName].map(([name, e]) => ({ ...e, name, ...this.index.info(name) }));
+  }
+
+  /**
+   * Mana colors each land can make. Basic-land fetches ("*") make whatever basics the deck runs.
+   */
+  private landColors(deck: Map<number, number>): Map<number, string> {
+    const produces = (grpId: number) => this.cards.get(grpId)?.produces ?? '';
+    const basics = new Set<string>();
+    for (const grpId of deck.keys()) {
+      if (/^(Plains|Island|Swamp|Mountain|Forest|Wastes)$/.test(this.name(grpId))) produces(grpId).split('').forEach((c) => basics.add(c));
+    }
+    const out = new Map<number, string>();
+    for (const grpId of deck.keys()) {
+      if (!this.cards.get(grpId)?.isLand) continue;
+      const p = produces(grpId);
+      out.set(grpId, p === '*' ? 'WUBRG'.split('').filter((c) => basics.has(c)).join('') : p);
+    }
+    return out;
   }
 
   /** Odds per card name (several printings/grpIds of one card are merged). */
@@ -157,10 +202,24 @@ export class LiveAnalysis {
       sideboarding = { in: ins, out: outs };
     }
     const lands = cards.filter((c) => c.isLand).reduce((a, c) => a + c.remaining, 0);
+    // Per color the deck's spells use: remaining lands that can make it (summed over printings,
+    // so a dual counts for both). Off-color mana (a tri-land's third color, "any color") is skipped.
+    const landColors = this.landColors(deck);
+    const deckColors = new Set(cards.filter((c) => !c.isLand && c.inDeck > 0).flatMap((c) => (c.mana ?? []).flatMap((s) => s.split('/'))));
+    // No colored costs known (card DB without costs): keep every color the lands make.
+    const onColor = (color: string) => !'WUBRG'.split('').some((x) => deckColors.has(x)) || deckColors.has(color);
+    const colors: LibraryView['land']['colors'] = [];
+    for (const color of 'WUBRG') {
+      if (!onColor(color)) continue;
+      const ids = [...landColors].filter(([, p]) => p.includes(color)).map(([id]) => id);
+      if (!ids.length) continue;
+      const k = ids.reduce((a, id) => a + (remaining.get(id) ?? 0), 0);
+      colors.push({ color, remaining: k, next: size ? k / size : 0, within: [1, 2, 3].map((n) => atLeastOne(size, k, n)) });
+    }
     return {
       cards,
       sideboarding,
-      land: { remaining: lands, next: size ? lands / size : 0, within: [1, 2, 3].map((n) => atLeastOne(size, lands, n)) },
+      land: { remaining: lands, next: size ? lands / size : 0, within: [1, 2, 3].map((n) => atLeastOne(size, lands, n)), colors },
     };
   }
 
@@ -176,7 +235,8 @@ export class LiveAnalysis {
         .map(([id, turn]) => ({ name: this.name(id), turn }))
         .filter((c, i, xs) => xs.findIndex((x) => x.name === c.name) === i),
     }));
-    return this.analyze(m.matchId, formatForEvent(m.eventId), m.opponent?.name ?? null, seenByGame, m.games.at(-1)?.gameNumber ?? 1, topLists);
+    const sideboarding = m === this.tracker.currentMatch && this.tracker.betweenGames;
+    return this.analyze(m.matchId, formatForEvent(m.eventId), m.opponent?.name ?? null, seenByGame, m.games.at(-1)?.gameNumber ?? 1, topLists, sideboarding);
   }
 
   /**
@@ -225,6 +285,7 @@ export class LiveAnalysis {
     seenByGame: OpponentView['seenByGame'],
     gameNumber: number,
     topLists: number,
+    sideboarding = false,
   ): OpponentView {
     const game1 = seenByGame.find((g) => g.gameNumber === 1)?.cards.map((c) => c.name) ?? [];
     const later = seenByGame.filter((g) => g.gameNumber > 1).flatMap((g) => g.cards.map((c) => c.name));
@@ -239,7 +300,32 @@ export class LiveAnalysis {
       analysis,
       watchFor: analysis.priorOnly ? [] : analysis.likelyUnseen.filter((c) => this.index.info(c.name).group !== 'Lands').slice(0, 4),
       locked: this.lockedDeck(analysis),
+      sideboarding,
+      sideboardOptions: sideboarding ? this.sideboardOptions(analysis, candidates) : null,
     };
+  }
+
+  /** The leading archetype's most common sideboard cards across all of its archived lists. */
+  private sideboardOptions(a: OpponentAnalysis, candidates: CandidateList[]): OpponentView['sideboardOptions'] {
+    const top = a.archetypes[0];
+    if (a.priorOnly || !top || a.unknownProbability > top.probability) return null;
+    const lists = candidates.filter((l) => l.archetype === top.archetype && l.side.size > 0);
+    if (!lists.length) return null;
+    const tally = new Map<string, { n: number; copies: number }>();
+    for (const l of lists) {
+      for (const [name, qty] of l.side) {
+        const t = tally.get(name) ?? { n: 0, copies: 0 };
+        t.n++;
+        t.copies += qty;
+        tally.set(name, t);
+      }
+    }
+    const cards = [...tally]
+      .map(([name, t]) => ({ name, share: t.n / lists.length, avgCopies: t.copies / t.n }))
+      .filter((c) => c.share >= SIDEBOARD_MIN_SHARE)
+      .sort((x, y) => y.share - x.share || y.avgCopies - x.avgCopies || x.name.localeCompare(y.name))
+      .slice(0, SIDEBOARD_OPTIONS);
+    return { archetype: top.archetype, lists: lists.length, cards };
   }
 
   /** Once one archetype is ≥ LOCK_PROBABILITY likely, its best-fitting list (for a decklist view). */
@@ -260,7 +346,7 @@ export class LiveAnalysis {
     let c = this.candidates.get(fmt);
     if (!c) {
       const since = new Date(Date.now() - ARCHIVE_WINDOW_DAYS * 86400_000).toISOString().slice(0, 10);
-      c = this.archive.candidates(fmt, since);
+      c = this.archive.playable(fmt, since); // pre-ban lists can't be what an opponent plays now
       this.candidates.set(fmt, c);
     }
     return c;

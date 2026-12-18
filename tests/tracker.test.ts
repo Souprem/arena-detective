@@ -87,3 +87,15 @@ describe('MatchTracker on a real Bo3 (loss 1-2)', () => {
     expect(m.games.map((g) => g.reason)).toEqual(['ResultReason_Concede', 'ResultReason_Concede', 'ResultReason_Concede']);
   });
 });
+
+describe('MatchTracker deck from a ConnectResp logged before the match room', () => {
+  it('uses it when no event deck was set (bot matches log no EventSetDeck)', () => {
+    // In this log the ConnectResp already precedes the match room event; drop the event's deck too.
+    const lines = fixtureLines('bo3-explorer-win.log.gz').filter((l) => !l.includes('EventSetDeck'));
+    const { events } = runTracker(lines, { frontFace: testFrontFace });
+    const m = events.find((e) => e.kind === 'matchEnded')!.match;
+    expect(m.deck).toBeNull();
+    const g1 = m.games[0]!;
+    expect([...g1.deck.values()].reduce((a, b) => a + b, 0)).toBe(60);
+  });
+});

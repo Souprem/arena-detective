@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import type { ReplayFrame } from '../match/replay';
 import type { CardQty, DeckList, RankInfo } from '../log/types';
 import type { GameRecord, MatchRecord } from '../match/tracker';
 import { formatForEvent, type TrackedFormat } from '../formats';
@@ -113,8 +115,32 @@ export class Store {
         for (const [grpId, turn] of g.oppSeen) {
           insSeen.run(m.matchId, g.gameNumber, grpId, opts.cardName?.(grpId) ?? null, turn);
         }
+        // A replay only partly in the log (e.g. it began in a rotated-out file) never replaces a fuller one.
+        if (g.replay.length) {
+          const prevLen = this.replayLength(m.matchId, g.gameNumber);
+          if (prevLen === null || g.replay.length >= prevLen) {
+            this.db
+              .prepare('INSERT OR REPLACE INTO game_replays (match_id, game_number, frames) VALUES (?, ?, ?)')
+              .run(m.matchId, g.gameNumber, gzipSync(JSON.stringify(g.replay)));
+          }
+        }
       }
     });
+  }
+
+  /** Stored replays for a match, by game number. */
+  getReplays(matchId: string): Array<{ gameNumber: number; frames: ReplayFrame[] }> {
+    const rows = this.db
+      .prepare('SELECT game_number, frames FROM game_replays WHERE match_id = ? ORDER BY game_number')
+      .all(matchId) as { game_number: number; frames: Uint8Array }[];
+    return rows.map((r) => ({ gameNumber: r.game_number, frames: JSON.parse(gunzipSync(r.frames).toString('utf8')) as ReplayFrame[] }));
+  }
+
+  private replayLength(matchId: string, gameNumber: number): number | null {
+    const r = this.db.prepare('SELECT frames FROM game_replays WHERE match_id = ? AND game_number = ?').get(matchId, gameNumber) as
+      | { frames: Uint8Array }
+      | undefined;
+    return r ? (JSON.parse(gunzipSync(r.frames).toString('utf8')) as unknown[]).length : null;
   }
 
   /** Records a rank snapshot; repeated identical states (e.g. re-login) are ignored. */

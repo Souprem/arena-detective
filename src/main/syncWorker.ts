@@ -11,7 +11,7 @@
 import { ArchiveStore } from '../core/archive/archiveStore';
 import { PoliteFetcher } from '../core/archive/http';
 import { pullSnapshot } from '../core/archive/pull';
-import { DEFAULT_SITES, createScraper } from '../core/archive/scrapers';
+import { DEFAULT_SITES, MtgGoldfishScraper, createScraper } from '../core/archive/scrapers';
 import { syncArchive } from '../core/archive/sync';
 import type { ArchiveFormat, Site } from '../core/archive/types';
 import { openDb } from '../core/db/db';
@@ -38,6 +38,7 @@ port.on('message', async (e) => {
     const result = await syncArchive(new ArchiveStore(db), scrapers, {
       formats: msg.formats,
       maxDecks: msg.maxDecks,
+      labels: new MtgGoldfishScraper(fetcher),
       onProgress: (progress) => port.postMessage({ type: 'progress', progress }),
     });
     db.close();

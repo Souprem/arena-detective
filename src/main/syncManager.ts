@@ -206,7 +206,7 @@ export class SyncManager {
       version: s.version,
       builtAt: m?.builtAt ?? null,
       lists: m ? Object.values(m.lists).reduce((a, b) => a + (b ?? 0), 0) : null,
-      sources: m?.sources.map((x) => ({ site: x.site, format: x.format, lists: x.lists, lastRunAt: x.lastRunAt, error: x.error })) ?? [],
+      sources: m?.sources.map((x) => ({ site: x.site, format: x.format, lists: x.lists, labels: x.labels, lastRunAt: x.lastRunAt, error: x.error })) ?? [],
       warnings: m?.warnings ?? [],
       excludedIllegal: m ? Object.values(m.excludedIllegal).reduce((a, b) => a + (b ?? 0), 0) : 0,
       lastCheck: s.lastCheck,

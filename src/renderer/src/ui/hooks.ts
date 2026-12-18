@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DEFAULT_OVERLAY_PREFS, type OverlayPrefs } from '../../../shared/ipc';
 
 /** Loads data via `load`, reloading whenever deps change or the main process says data changed. */
 export function useData<T>(load: () => Promise<T>, deps: unknown[] = []): T | null {
@@ -31,4 +32,9 @@ export function useLive<T>(get: () => Promise<T>, subscribe: (cb: (v: T) => void
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return v;
+}
+
+/** Overlay display preferences (Settings page), live. */
+export function useOverlayPrefs(): OverlayPrefs {
+  return useLive<OverlayPrefs>(window.api.getOverlayPrefs, window.api.onOverlayPrefs) ?? DEFAULT_OVERLAY_PREFS;
 }

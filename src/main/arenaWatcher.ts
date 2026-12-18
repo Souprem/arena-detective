@@ -1,20 +1,30 @@
 import { execFile } from 'node:child_process';
 
-const ARENA_BUNDLE_ID = 'com.wizards.mtga';
+export const ARENA_BUNDLE_ID = 'com.wizards.mtga';
 
 /**
  * Polls which app is frontmost (via `lsappinfo`, which needs no Accessibility/Automation
- * permission) and reports whether Arena is in front.
+ * permission) and reports whether Arena is in front, and whether it is running at all.
  */
 export class ArenaWatcher {
   private timer: NodeJS.Timeout | null = null;
   private front = false;
+  private running = false;
   private busy = false;
 
-  constructor(private readonly onChange: (arenaInFront: boolean) => void, private readonly intervalMs = 1000) {}
+  constructor(
+    private readonly onChange: (arenaInFront: boolean) => void,
+    /** Arena launched or quit (e.g. closed mid-match, which never logs a match end). */
+    private readonly onRunning: (running: boolean) => void = () => {},
+    private readonly intervalMs = 1000,
+  ) {}
 
   get arenaInFront(): boolean {
     return this.front;
+  }
+
+  get arenaRunning(): boolean {
+    return this.running;
   }
 
   start(): void {
@@ -22,14 +32,22 @@ export class ArenaWatcher {
     const tick = () => {
       if (this.busy) return;
       this.busy = true;
-      execFile('/bin/sh', ['-c', 'lsappinfo info -only bundleid,pid "$(lsappinfo front)"'], { timeout: 2000 }, (err, out) => {
+      const cmd = `lsappinfo info -only bundleid,pid "$(lsappinfo front)"; echo '--running--'; lsappinfo find bundleid=${ARENA_BUNDLE_ID}`;
+      execFile('/bin/sh', ['-c', cmd], { timeout: 2000 }, (err, out) => {
         this.busy = false;
         if (err) return;
-        const id = /bundleID="([^"]*)"/i.exec(out)?.[1] ?? '';
-        const pid = Number(/pid\s*=\s*(\d+)/i.exec(out)?.[1] ?? 0);
-        // Our own windows coming forward (e.g. a click on an overlay) don't mean Arena left.
-        if (pid === process.pid) return;
-        const front = id === ARENA_BUNDLE_ID;
+        const [frontInfo = '', runningInfo = ''] = out.split('--running--');
+        const running = /ASN:/.test(runningInfo);
+        if (running !== this.running) {
+          this.running = running;
+          this.onRunning(running);
+        }
+        const id = /bundleID="([^"]*)"/i.exec(frontInfo)?.[1] ?? '';
+        const pid = Number(/pid\s*=\s*(\d+)/i.exec(frontInfo)?.[1] ?? 0);
+        // Our own windows coming forward (e.g. a click on an overlay) don't mean Arena left,
+        // unless Arena is gone (quitting it can hand the front to us).
+        if (pid === process.pid && running) return;
+        const front = running && id === ARENA_BUNDLE_ID;
         if (front !== this.front) {
           this.front = front;
           this.onChange(front);

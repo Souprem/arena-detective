@@ -24,7 +24,7 @@ export function MatchesPage({ format, onOpen }: { format: FormatFilter; onOpen: 
         </thead>
         <tbody>
           {rows.map((m) => (
-            <tr key={m.matchId} className="clickable" title="Open opponent analysis" onClick={() => onOpen(m.matchId)}>
+            <tr key={m.matchId} className="clickable" title="Open match: opponent analysis and replay" onClick={() => onOpen(m.matchId)}>
               <td className="mono muted">{clock(m.startedAt)}</td>
               <td>
                 {m.outcome === 'win' ? <span className="chip win">Won {m.gamesWon}–{m.gamesLost}</span> : m.outcome === 'loss' ? <span className="chip loss">Lost {m.gamesWon}–{m.gamesLost}</span> : <span className="chip">Unknown</span>}

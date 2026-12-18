@@ -168,4 +168,26 @@ export const MIGRATIONS: string[] = [
     fetched_at INTEGER NOT NULL
   );
   `,
+  /* 6: per-game replay (board snapshot after each action), gzipped JSON of ReplayFrame[] */ `
+  CREATE TABLE game_replays (
+    match_id    TEXT NOT NULL,                    -- no FK: re-saving a match must not drop its replay
+    game_number INTEGER NOT NULL,
+    frames      BLOB NOT NULL,
+    PRIMARY KEY (match_id, game_number)
+  );
+  `,
+  /* 7: MTGGoldfish archetype labels (from its tournament pages) and where each list's name came from */ `
+  CREATE TABLE goldfish_labels (
+    url        TEXT PRIMARY KEY,                  -- Goldfish deck URL (the deck page itself is never fetched)
+    format     TEXT NOT NULL,
+    event_name TEXT,
+    event_date TEXT NOT NULL,
+    finish     TEXT,
+    player     TEXT,
+    player_key TEXT NOT NULL,                     -- see playerKey()
+    archetype  TEXT NOT NULL
+  );
+  CREATE INDEX goldfish_labels_match ON goldfish_labels(format, player_key, event_date);
+  ALTER TABLE source_decks ADD COLUMN label_source TEXT;  -- NULL: the site's own name; 'goldfish'; 'similar'
+  `,
 ];

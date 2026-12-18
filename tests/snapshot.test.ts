@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ArchiveStore } from '../src/core/archive/archiveStore';
 import { illegalCards, legalityLookup, refreshLegality } from '../src/core/archive/legality';
+import { tx } from '../src/core/db/db';
 import { normalizeServerUrl, pullSnapshot } from '../src/core/archive/pull';
 import { buildSnapshot, encodeSnapshot, type Manifest } from '../src/core/archive/snapshot';
 import type { RawDeck } from '../src/core/archive/types';
@@ -117,5 +118,29 @@ describe('card legality', () => {
     const { snapshot, excludedIllegal } = buildSnapshot(store, { now: NOW, legality: (f) => legalityLookup(db, f) });
     expect(snapshot.formats.pioneer!.map((l) => l.url)).toEqual(['ok']);
     expect(excludedIllegal.pioneer).toBe(1);
+  });
+
+  it('keeps lists with cards banned since, and the app leaves them out of playable lists', async () => {
+    const db = openDb(':memory:');
+    const store = new ArchiveStore(db);
+    store.saveDeck(deck('preban', 'Izzet Phoenix', '2026-11-20', [['Arclight Phoenix', 4], ['Expressive Iteration', 4]]));
+    store.saveDeck(deck('postban', 'Izzet Phoenix', '2026-12-01', [['Arclight Phoenix', 4]]));
+    const set = db.prepare('INSERT INTO card_legality (name, standard, pioneer, fetched_at) VALUES (?, ?, ?, ?)');
+    tx(db, () => {
+      for (const [n, s] of [['Arclight Phoenix', 'legal'], ['Expressive Iteration', 'banned'], ['Duress', 'legal']] as const) set.run(n, 'not_legal', s, NOW);
+    });
+    const { snapshot, excludedIllegal } = buildSnapshot(store, { now: NOW, legality: (f) => legalityLookup(db, f) });
+    expect(snapshot.formats.pioneer!.map((l) => l.url).sort()).toEqual(['postban', 'preban']);
+    expect(excludedIllegal.pioneer).toBe(0);
+    expect(snapshot.banned).toEqual({ pioneer: ['Expressive Iteration'] });
+
+    const { gz, sha256, version } = encodeSnapshot(snapshot);
+    const manifest = { schema: 1, version, file: 'archive.json.gz', sha256, bytes: gz.length, builtAt: NOW, windowStart: snapshot.windowStart, lists: {}, excludedIllegal: {}, sources: [], warnings: [] };
+    const fetchImpl = (async (url: string | URL) =>
+      String(url).endsWith('/manifest.json') ? new Response(JSON.stringify(manifest)) : new Response(new Uint8Array(gz))) as typeof fetch;
+    const app = new ArchiveStore(openDb(':memory:'));
+    await pullSnapshot(app, 'http://h:8787', null, { fetchImpl });
+    expect(app.candidates('pioneer', '2026-11-01').map((l) => l.url).sort()).toEqual(['postban', 'preban']);
+    expect(app.playable('pioneer', '2026-11-01').map((l) => l.url)).toEqual(['postban']);
   });
 });

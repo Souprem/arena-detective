@@ -91,12 +91,27 @@ export function legalityLookup(db: Db, format: ArchiveFormat): (name: string) =>
   return (name) => m.get(name) ?? null;
 }
 
-/** Cards in the list that are known not to be legal in `format`. */
+/**
+ * Cards in the list that were never legal in the format (the list can't be what it claims).
+ * Banned cards don't count: they were legal until the ban, so a list from before it is genuine.
+ */
 export function illegalCards(cards: Iterable<string>, lookup: (name: string) => Legality | null): string[] {
   const out: string[] = [];
-  for (const c of cards) {
-    const s = lookup(c);
-    if (s === 'not_legal' || s === 'banned') out.push(c);
-  }
+  for (const c of cards) if (lookup(c) === 'not_legal') out.push(c);
   return out;
+}
+
+/** Cards in the list that are banned in the format now. */
+export function bannedCards(cards: Iterable<string>, lookup: (name: string) => Legality | null): string[] {
+  const out: string[] = [];
+  for (const c of cards) if (lookup(c) === 'banned') out.push(c);
+  return out;
+}
+
+/**
+ * Lists still playable today: none of their cards is banned in the format. Pre-ban lists stay in
+ * the archive (tournament history) but shouldn't steer opponent guesses or metagame shares.
+ */
+export function playableLists<T extends { main: Map<string, number>; side: Map<string, number> }>(lists: T[], lookup: (name: string) => Legality | null): T[] {
+  return lists.filter((l) => !bannedCards(l.main.keys(), lookup).length && !bannedCards(l.side.keys(), lookup).length);
 }

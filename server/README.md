@@ -5,8 +5,9 @@ Arena Detective app downloads. The server only ever holds scraped decklists, nev
 decks or rank.
 
 **Sources:** official MTGO results (mtgo.com: leagues, challenges, qualifiers) and MTGTop8 (adds paper
-events). Lists containing cards that aren't legal in their format (checked against Scryfall) are
-dropped from the snapshot.
+events). Lists containing cards that were never legal in their format (checked against Scryfall)
+are dropped from the snapshot. Lists with cards banned since are kept for tournament history; the
+snapshot names those cards and the app leaves such lists out of opponent matching and metagame shares.
 
 ## What's in this folder
 
@@ -70,6 +71,13 @@ curl -s localhost:8787/health                                             # 200 
 
 `status` exits non-zero when the snapshot is more than 48 hours old, so it can drive any
 monitoring you like. The app also shows a warning when the snapshot it has is over 2 days old.
+
+## Archetype names
+
+Names follow MTGGoldfish. Each sync reads Goldfish's tournament pages (the labels only; its deck
+pages are never fetched). MTGO lists take the name Goldfish gave the same player's deck at that
+event, and every other list takes the name of the Goldfish-named lists it most resembles. Pass
+`--no-labels` to skip reading Goldfish; labels already stored still apply.
 
 ## Upgrade
 

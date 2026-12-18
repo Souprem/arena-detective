@@ -1,24 +1,28 @@
 import { useState } from 'react';
-import type { FormatFilter, LiveStatus, OverlayMode, SyncStatusView } from '../../../shared/ipc';
+import type { FormatFilter, LiveStatus, MetaQuery, OverlayMode, SyncStatusView } from '../../../shared/ipc';
 import { Segmented } from '../ui/Cells';
 import { timeAgo } from '../ui/format';
 import { useLive } from '../ui/hooks';
 import { ArchivePage } from './ArchivePage';
 import { DecksPage } from './DecksPage';
 import { MatchesPage } from './MatchesPage';
+import { MetaFilters, MetaPage, type MetaTab } from './MetaPage';
 import { OpponentPage } from './OpponentPage';
 import { OverviewPage } from './OverviewPage';
 import { RankPage } from './RankPage';
+import { SettingsPage } from './SettingsPage';
 import './app.css';
 
-type Page = 'overview' | 'opponent' | 'decks' | 'matches' | 'rank' | 'archive';
+type Page = 'overview' | 'opponent' | 'decks' | 'matches' | 'rank' | 'meta' | 'archive' | 'settings';
 const PAGES: Array<[Page, string]> = [
   ['overview', 'Overview'],
   ['opponent', 'Opponent'],
   ['decks', 'Decks'],
   ['matches', 'Matches'],
   ['rank', 'Rank'],
+  ['meta', 'Metagame'],
   ['archive', 'Archive'],
+  ['settings', 'Settings'],
 ];
 
 export function App() {
@@ -29,13 +33,20 @@ export function App() {
   const status = useLive<LiveStatus>(window.api.getStatus, window.api.onStatus);
   const sync = useLive<SyncStatusView>(window.api.getSyncStatus, window.api.onSyncStatus);
   const overlayMode = useLive<OverlayMode>(window.api.getOverlayMode, window.api.onOverlayMode);
-  const showFormat = page !== 'rank' && page !== 'archive' && page !== 'opponent';
+  const [metaQ, setMetaQ] = useState<MetaQuery>({ format: 'standard', window: 30, source: 'all' });
+  const [metaTab, setMetaTab] = useState<MetaTab>('archetypes');
+  const showFormat = page !== 'rank' && page !== 'archive' && page !== 'opponent' && page !== 'meta' && page !== 'settings';
 
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark" />
+          {/* The app icon's eye, without its dial ring (too fine at this size). */}
+          <svg className="brand-eye" viewBox="0 0 24 24" aria-hidden>
+            <path d="M2 12 Q12 3.5 22 12 Q12 20.5 2 12Z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+            <circle cx="12" cy="12" r="4.3" fill="var(--accent)" />
+            <circle cx="12" cy="12" r="1.8" fill="var(--bg)" />
+          </svg>
           <span>Arena Detective</span>
         </div>
         <nav>
@@ -87,6 +98,7 @@ export function App() {
                 onChange={setFormat}
               />
             )}
+            {page === 'meta' && <MetaFilters q={metaQ} onChange={setMetaQ} tab={metaTab} onTab={setMetaTab} />}
           </div>
         </header>
         <div className="content">
@@ -95,7 +107,9 @@ export function App() {
           {page === 'opponent' && <OpponentPage matchId={oppMatch} onLatest={() => setOppMatch(null)} />}
           {page === 'matches' && <MatchesPage format={format} onOpen={(id) => (setOppMatch(id), setPage('opponent'))} />}
           {page === 'rank' && <RankPage />}
+          {page === 'meta' && <MetaPage q={metaQ} tab={metaTab} onTab={setMetaTab} />}
           {page === 'archive' && <ArchivePage sync={sync} />}
+          {page === 'settings' && <SettingsPage />}
         </div>
       </main>
     </div>

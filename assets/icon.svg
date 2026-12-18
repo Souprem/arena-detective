@@ -1,4 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#d97706"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">AD</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c1d21"/>
+      <stop offset="1" stop-color="#0d0e10"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#ffffff" stroke-opacity=".10" stroke-width="3"/>
+  <!-- 36-tick dial ring, one tick every 10° -->
+  <circle cx="512" cy="512" r="262" fill="none" stroke="#e8e8ea" stroke-opacity=".45" stroke-width="24" stroke-dasharray="7 38.733" stroke-dashoffset="3.5" transform="rotate(-90 512 512)"/>
+  <path d="M276 512 Q512 296 748 512 Q512 728 276 512Z" fill="none" stroke="#e8e8ea" stroke-width="18" stroke-linejoin="round"/>
+  <circle cx="512" cy="512" r="106" fill="#fb692e"/>
+  <circle cx="512" cy="512" r="45" fill="#0d0e10"/>
+  <circle cx="545" cy="478" r="16" fill="#ffffff" fill-opacity=".85"/>
 </svg>
